@@ -162,14 +162,15 @@ const WeeklySettlement = ({ employee, journal, weekStart, today, entryId }: {
     );
 };
 
-export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, works, target }: {
+export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, works, target, focused = false }: {
     userId: string;
     employees: Employee[];
     journals: WeeklyJournal[];
     closures: WeeklyClosure[];
     legacy: PayrollRecord[];
     works: Work[];
-    target?: { weekStart: string; employeeId: string; entryId: string };
+    target?: { weekStart: string; employeeId: string; entryId?: string };
+    focused?: boolean;
 }) => {
     const today = todayInArgentina();
     const [date, setDate] = useState(target?.weekStart ?? today);
@@ -215,13 +216,13 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
         }
     };
 
-    const updateAttendance = (employee: Employee, status: AttendanceStatus, workId?: string) => {
+    const updateAttendance = (employee: Employee, status: AttendanceStatus, workId?: string, correctedRate?: number) => {
         const journal = journalsByEmployee.get(employee.id);
         const previous = journal?.days[date];
         if (closed && date <= friday && !window.confirm('La semana ya está cerrada. ¿Querés corregir esta asistencia?')) return;
         const work = works.find((work) => work.id === workId);
         void save(employee.id, () => saveAttendance({
-            userId, employeeId: employee.id, date, status, previous,
+            userId, employeeId: employee.id, date, status, previous, correctedRate,
             work: workId === undefined ? undefined : { id: workId, name: work?.name ?? '' },
         }));
     };
@@ -230,17 +231,17 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
         <section className={panel} aria-labelledby="attendance-heading">
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 id="attendance-heading" className="text-lg font-bold text-[#171717]">Asistencia semanal</h2>
+                    <h2 id="attendance-heading" className="text-lg font-bold text-[#171717]">{focused ? 'Editar liquidación semanal' : 'Asistencia semanal'}</h2>
                     <p className="text-sm text-[#717784]">{displayDate(weekStart)} al {displayDate(sunday)}</p>
                 </div>
-                {closed ? <p className="rounded-lg bg-[#171717] p-2 text-sm font-semibold text-[#F5C518]">Cierre del viernes registrado</p> : (
+                {closed ? <p className="rounded-lg bg-[#171717] p-2 text-sm font-semibold text-[#F5C518]">Cierre del viernes registrado</p> : !focused && (
                     <button className={primary} type="button" disabled={friday > today || saving.includes(weekStart)}
                         onClick={() => void save(weekStart, () => closeWeek(userId, weekStart))}>
                         Cerrar semana
                     </button>
                 )}
             </div>
-            <div className="flex flex-wrap items-end gap-2">
+            {!focused && <div className="flex flex-wrap items-end gap-2">
                 <button className={control} type="button" aria-label="Semana anterior" onClick={() => setDate(addDays(weekStart, -7))}>←</button>
                 <label className="grid min-w-0 gap-1 text-xs font-semibold">
                     Fecha de asistencia
@@ -250,8 +251,8 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
                 <button className={control} type="button" aria-label="Semana siguiente" disabled={sunday >= today}
                     onClick={() => setDate(addDays(weekStart, 7))}>→</button>
                 <button className={control} type="button" onClick={() => setDate(today)}>Hoy</button>
-            </div>
-            {closed && <p className="text-sm text-[#717784]">El sábado y el domingo todavía se pueden cargar. Los extras actualizan el saldo de esta semana.</p>}
+            </div>}
+            {closed && !focused && <p className="text-sm text-[#717784]">El sábado y el domingo todavía se pueden cargar. Los extras actualizan el saldo de esta semana.</p>}
             {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
             {!people.size && <p className="text-sm text-[#717784]">Registrá personal en la nómina para cargar su asistencia.</p>}
 
@@ -269,10 +270,12 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
                 const pending = summaries.reduce((sum, { totals }) => sum + totals.pendingBalance, 0);
                 return (
                     <div key={String(isOwner)} className="space-y-2">
-                        <h3 className="flex flex-wrap justify-between gap-1 font-bold text-[#171717]">
-                            <span>{isOwner ? 'Trabajo del propietario' : 'Jornales de empleados'}</span>
-                            <span className="text-sm">Bruto {money(gross)} · Saldo {money(pending)}</span>
-                        </h3>
+                        {!focused && (
+                            <h3 className="flex flex-wrap justify-between gap-1 font-bold text-[#171717]">
+                                <span>{isOwner ? 'Trabajo del propietario' : 'Jornales de empleados'}</span>
+                                <span className="text-sm">Bruto {money(gross)} · Saldo {money(pending)}</span>
+                            </h3>
+                        )}
                         {summaries.map(({ employee, journal, totals }) => {
                             const current = journal?.days[date];
                             const previousPeriods = oldPayrolls.filter((record) => record.employeeId === employee.id);
@@ -314,17 +317,31 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
                                                 })}
                                             </div>
                                             {(current?.status === 'present' || current?.status === 'half') && (
-                                                <label className="flex flex-wrap items-center gap-2 text-sm">
-                                                    Obra
-                                                    <select className={control + ' min-w-0 max-w-full'} value={current.workId} disabled={disabled}
-                                                        onChange={(e) => updateAttendance(employee, current.status, e.target.value)}>
-                                                        <option value="">Sin obra asignada</option>
-                                                        {works.map((work) => <option key={work.id} value={work.id}>{work.name}</option>)}
-                                                        {current.workId && !works.some((work) => work.id === current.workId) &&
-                                                            <option value={current.workId}>{current.workName || 'Obra archivada'}</option>}
-                                                    </select>
-                                                    <span className="text-xs text-[#717784]">{money(current.dailyRate ?? 0)} / día registrado</span>
-                                                </label>
+                                                <>
+                                                    <label className="flex flex-wrap items-center gap-2 text-sm">
+                                                        Obra
+                                                        <select className={control + ' min-w-0 max-w-full'} value={current.workId} disabled={disabled}
+                                                            onChange={(e) => updateAttendance(employee, current.status, e.target.value)}>
+                                                            <option value="">Sin obra asignada</option>
+                                                            {works.map((work) => <option key={work.id} value={work.id}>{work.name}</option>)}
+                                                            {current.workId && !works.some((work) => work.id === current.workId) &&
+                                                                <option value={current.workId}>{current.workName || 'Obra archivada'}</option>}
+                                                        </select>
+                                                        <span className="text-xs text-[#717784]">{money(current.dailyRate ?? 0)} / día registrado</span>
+                                                    </label>
+                                                    {focused && <form key={date + ':' + current.dailyRate} className="flex flex-wrap items-end gap-2"
+                                                        onSubmit={(event) => {
+                                                            event.preventDefault();
+                                                            const rate = new FormData(event.currentTarget).get('dailyRate');
+                                                            if (typeof rate === 'string' && rate !== '') updateAttendance(employee, current.status, undefined, Number(rate));
+                                                        }}>
+                                                        <label className="grid gap-1 text-xs font-semibold">Jornal registrado para este día ($)
+                                                            <input name="dailyRate" className={control + ' max-w-full'} type="number" min="0" step="0.01"
+                                                                defaultValue={current.dailyRate ?? 0} required disabled={disabled} />
+                                                        </label>
+                                                        <button type="submit" className={control + ' font-semibold'} disabled={disabled}>Guardar jornal del día</button>
+                                                    </form>}
+                                                </>
                                             )}
                                         </>
                                     )}
@@ -344,9 +361,9 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
                     </div>
                 );
             })}
-            {!!workTotals.size && (
-                <div className="border-t border-[#E5E7EB] pt-3">
-                    <h3 className="font-bold">Costos de esta semana por obra</h3>
+            {!focused && !!workTotals.size && (
+                <details className="border-t border-[#E5E7EB] pt-3">
+                    <summary className="cursor-pointer font-bold">Costos de esta semana por obra</summary>
                     <ul className="divide-y divide-[#E5E7EB] text-sm">
                         {[...workTotals.entries()].map(([id, total]) => (
                             <li key={id} className="flex flex-wrap justify-between gap-1 py-2">
@@ -355,7 +372,7 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
                             </li>
                         ))}
                     </ul>
-                </div>
+                </details>
             )}
         </section>
     );

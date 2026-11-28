@@ -57,8 +57,14 @@ export const saveAttendance = async (input: {
     status: AttendanceStatus;
     work?: { id: string; name: string };
     previous?: AttendanceDay;
+    correctedRate?: number;
 }) => {
     if (!isCalendarDate(input.date) || input.date > todayInArgentina()) throw new Error('Ingresá una fecha de asistencia válida.');
+    if (input.correctedRate !== undefined
+        && (!Number.isFinite(roundMoney(input.correctedRate)) || input.correctedRate < 0
+            || (input.status !== 'present' && input.status !== 'half'))) {
+        throw new Error('Ingresá un valor de jornal válido para el día trabajado.');
+    }
     const weekStart = mondayOf(input.date);
     const ref = journalRef(input.userId, input.employeeId, weekStart);
     const employeeRef = doc(db, 'employees', input.employeeId);
@@ -71,7 +77,8 @@ export const saveAttendance = async (input: {
             || previous?.workId !== input.previous?.workId) {
             throw new Error('La asistencia cambió en otra sesión. Revisá el valor actual y volvé a intentar.');
         }
-        const needsRate = previous?.dailyRate == null && (input.status === 'present' || input.status === 'half');
+        const needsRate = input.correctedRate === undefined && previous?.dailyRate == null
+            && (input.status === 'present' || input.status === 'half');
         let updated = journal;
         let dailyRate = previous?.dailyRate ?? null;
         if (!updated || needsRate) {
@@ -82,11 +89,42 @@ export const saveAttendance = async (input: {
         }
         updated.days[input.date] = {
             status: input.status,
-            dailyRate,
+            dailyRate: input.correctedRate === undefined ? dailyRate : roundMoney(input.correctedRate),
             workId: input.work?.id ?? previous?.workId ?? '',
             workName: input.work?.name ?? previous?.workName ?? '',
         };
         transaction.set(ref, updated);
+    });
+};
+
+export const deleteWeeklyJournal = async (record: WeeklyJournal) => {
+    const version = (journal: WeeklyJournal) => JSON.stringify(journal, (_, value) =>
+        value && typeof value === 'object' && !Array.isArray(value)
+            ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+            : value
+    );
+    const ref = journalRef(record.userId, record.employeeId, record.weekStart);
+    await runTransaction(db, async (transaction) => {
+        const current = (await transaction.get(ref)).data() as WeeklyJournal | undefined;
+        if (!current) throw new Error('Esta liquidación ya no está disponible.');
+        if (version(current) !== version(record)) {
+            throw new Error('La liquidación cambió en otra sesión. Revisá los datos antes de eliminarla.');
+        }
+        const cashEntries = current.entries.flatMap((entry, index) =>
+            entry.kind !== 'reimbursement' || entry.cashRecorded ? [{ id: entry.id, index }] : []
+        );
+        if (cashEntries.length > 499) {
+            throw new Error('Hay demasiados movimientos vinculados para eliminar esta liquidación en una sola operación.');
+        }
+        transaction.delete(ref);
+        for (const { id, index } of cashEntries) {
+            transaction.update(doc(db, 'movements', 'payroll_' + id), {
+                amount: 0,
+                voided: true,
+                payrollJournalId: ref.id,
+                payrollEntryIndex: index,
+            });
+        }
     });
 };
 

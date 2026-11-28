@@ -41,7 +41,7 @@ MYD_CONTROL/
 
 Publicá `firestore.rules` en el proyecto de Firebase que usa producción antes de activar esta versión. Las reglas permiten que una cuenta de empleado lea sus tareas personales y las asignadas a su ficha. Los empleados pueden cambiar el estado de las tareas asignadas. La información de administración queda disponible en las cuentas administradoras.
 
-- **Empleados.** En la nómina, elegí **Invitar** y compartí el enlace privado con la persona. El enlace habilita una ficha, vence en siete días y se puede usar una sola vez. El empleado crea su cuenta o inicia sesión y confirma la ficha al abrirlo.
+- **Empleados.** En **Nómina**, abrí la ficha de la persona, elegí **Invitar** y compartí el enlace privado. El enlace habilita una ficha, vence en siete días y se puede usar una sola vez. El empleado crea su cuenta o inicia sesión y confirma la ficha al abrirlo.
 - **Presupuestos.** La opción **Preparar presupuesto PDF** permite cargar datos e ítems de una obra y editar las etapas, el precio y la forma de pago antes de imprimir.
 - **Cierres.** La opción **Preparar informe PDF** carga el período y las observaciones. El resumen financiero interno se agrega a pedido. En ambos editores, **Imprimir / Guardar PDF** abre el diálogo del navegador con la plantilla original.
 

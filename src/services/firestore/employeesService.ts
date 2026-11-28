@@ -205,16 +205,20 @@ export type LegacyPayrollFields = Pick<PayrollRecord,
     'daysWorked' | 'dailyRate' | 'advances' | 'reimbursements' | 'paidAmount'
 >;
 
+const matchesLegacyPayroll = (record: PayrollRecord, current: Record<string, unknown>) => {
+    const textFields = ['employeeId', 'employeeName', 'workId', 'weekStart', 'weekEnd'] as const;
+    const numberFields = ['daysWorked', 'dailyRate', 'advances', 'reimbursements', 'paidAmount', 'totalLiquidated'] as const;
+    return textFields.every((key) => (current[key] ?? '') === (record[key] ?? ''))
+        && numberFields.every((key) => (Number(current[key]) || 0) === record[key]);
+};
+
 export const updateLegacyPayroll = async (record: PayrollRecord, fields: LegacyPayrollFields): Promise<void> => {
     const { totalLiquidated, status } = calculatePayroll(fields);
     const ref = doc(db, PAYROLLS_COLLECTION, record.id);
     await runTransaction(db, async (transaction) => {
         const current = (await transaction.get(ref)).data();
         if (!current) throw new Error('No se encuentra la liquidación anterior.');
-        const textFields = ['employeeId', 'employeeName', 'workId', 'weekStart', 'weekEnd'] as const;
-        const numberFields = ['daysWorked', 'dailyRate', 'advances', 'reimbursements', 'paidAmount', 'totalLiquidated'] as const;
-        if (textFields.some((key) => (current[key] ?? '') !== (record[key] ?? ''))
-            || numberFields.some((key) => (Number(current[key]) || 0) !== record[key])) {
+        if (!matchesLegacyPayroll(record, current)) {
             throw new Error('La liquidación cambió en otra sesión. Cerrá la edición y volvé a abrirla.');
         }
         transaction.update(ref, { ...fields, workId: fields.workId ?? '', totalLiquidated, status });
@@ -239,6 +243,14 @@ export const registerPayrollPayment = async (
     });
 };
 
-export const deletePayrollRecord = async (payrollId: string): Promise<void> => {
-    await deleteDoc(doc(db, PAYROLLS_COLLECTION, payrollId));
+export const deletePayrollRecord = async (record: PayrollRecord): Promise<void> => {
+    const ref = doc(db, PAYROLLS_COLLECTION, record.id);
+    await runTransaction(db, async (transaction) => {
+        const current = (await transaction.get(ref)).data();
+        if (!current) throw new Error('Esta liquidación ya no está disponible.');
+        if (!matchesLegacyPayroll(record, current)) {
+            throw new Error('La liquidación cambió en otra sesión. Revisá los datos antes de eliminarla.');
+        }
+        transaction.delete(ref);
+    });
 };

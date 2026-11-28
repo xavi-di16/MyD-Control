@@ -114,9 +114,7 @@ service cloud.firestore {
     }
 
     match /movements/{movementId} {
-      function mirrorsPayrollEntry() {
-        let movement = request.resource.data;
-        let journal = getAfter(/databases/$(database)/documents/staff/$(movement.userId)/weeklyJournals/$(movement.payrollJournalId)).data;
+      function mirrorsPayrollEntry(movement, journal) {
         let entry = journal.entries[movement.payrollEntryIndex];
         let reimbursement = entry.kind == 'reimbursement';
         let label = reimbursement ? 'Reintegro' : (entry.kind == 'advance' ? 'Adelanto' : 'Pago de jornal');
@@ -132,12 +130,29 @@ service cloud.firestore {
           && movement.category == (journal.isOwner ? 'Remuneración del propietario' : 'Jornales / Adelantos')
           && movement.description == label + ' · ' + journal.employeeName;
       }
+      function voidsRemovedPayroll(movement, journal) {
+        let entry = journal.entries[movement.payrollEntryIndex];
+        return journal.userId == movement.userId
+          && journal.employeeId == movement.employeeId
+          && 'payroll_' + entry.id == movementId
+          && (entry.kind in ['advance', 'payment'] || entry.get('cashRecorded', false))
+          && movement.amount == 0 && movement.voided == true
+          && movement.diff(resource.data).affectedKeys().hasOnly([
+            'amount', 'voided', 'payrollJournalId', 'payrollEntryIndex'
+          ]);
+      }
+      function matchesPayrollChange() {
+        let movement = request.resource.data;
+        let journalPath = /databases/$(database)/documents/staff/$(movement.userId)/weeklyJournals/$(movement.payrollJournalId);
+        return existsAfter(journalPath) ? mirrorsPayrollEntry(movement, getAfter(journalPath).data)
+          : voidsRemovedPayroll(movement, get(journalPath).data);
+      }
       allow read: if isBusinessOwner(resource.data.userId);
       allow update: if isBusinessOwner(resource.data.userId)
         && request.resource.data.userId == resource.data.userId
         && ((resource.data.get('source', '') != 'payroll' && request.resource.data.get('source', '') != 'payroll')
           || (resource.data.get('source', '') == 'payroll' && request.resource.data.source == 'payroll'
-            && request.resource.data.employeeId == resource.data.employeeId && mirrorsPayrollEntry()));
+            && request.resource.data.employeeId == resource.data.employeeId && matchesPayrollChange()));
       allow delete: if isBusinessOwner(resource.data.userId) && resource.data.get('source', '') != 'payroll';
       allow create: if isBusinessOwner(request.resource.data.userId);
     }
@@ -154,6 +169,7 @@ service cloud.firestore {
 
     match /staff/{userId}/weeklyJournals/{journalId} {
       allow read: if isBusinessOwner(userId);
+      allow delete: if isBusinessOwner(userId) && resource.data.userId == userId;
       allow create, update: if isBusinessOwner(userId)
         && request.resource.data.userId == userId
         && journalId == request.resource.data.weekStart + '_' + request.resource.data.employeeId;

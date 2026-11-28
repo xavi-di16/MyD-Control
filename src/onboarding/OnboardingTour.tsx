@@ -54,8 +54,8 @@ const TOUR_STEPS: TourStep[] = [
         badge: 'Personal',
         title: 'Empleados y Liquidación de Jornales',
         description:
-            'Administra el plantel (Esteban, Gonzalo, Franco y nuevos ingresos) y liquida cada viernes con cálculo automático.',
-        tip: 'El sistema aplica la fórmula (Días × Jornal) − Adelantos + Reintegros y controla pagos parciales o saldados.',
+            'Marcá la asistencia y revisá el saldo de cada persona en la semana.',
+        tip: 'Usá Agregar empleado para dar un alta. Desde Nómina, elegí una persona para ver su ficha y su historial de liquidaciones.',
     },
     {
         id: 'finance-reports',
