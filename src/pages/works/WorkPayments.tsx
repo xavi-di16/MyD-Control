@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Movement, Work } from '../../types';
-import { deleteMovement, saveWorkPayment, subscribeToMovements } from '../../services/firestore/financeService';
+import { deleteMovement, saveWorkPayment, subscribeToMovements, workPaymentMethods } from '../../services/firestore/financeService';
 import { displayDate, money, todayInArgentina } from '../../utils/attendance';
 
 const button = 'min-h-11 rounded-lg border border-[#E5E7EB] px-3 text-sm font-semibold';
 const input = 'min-h-11 min-w-0 rounded-lg border border-[#E5E7EB] bg-white p-2 text-base';
-const methods = { transfer: 'Transferencia', cash: 'Efectivo', other: 'Otro' };
 const paymentPrefix = 'work_payment_';
 
 export const WorkPayments = ({ site, jobs, openHistory }: { site: Work; jobs: Work[]; openHistory: boolean }) => {
@@ -48,7 +47,7 @@ export const WorkPayments = ({ site, jobs, openHistory }: { site: Work; jobs: Wo
                             <div>
                                 <strong>{money(payment.amount)}</strong>
                                 <p className="text-xs text-[#525866]">{[
-                                    displayDate(payment.date), methods[payment.paymentMethod ?? 'other'],
+                                    displayDate(payment.date), workPaymentMethods[payment.paymentMethod ?? 'other'],
                                     payment.paymentScope === 'job' ? jobsById.get(payment.workId ?? '')?.name : 'General de la obra',
                                     payment.description,
                                 ].filter(Boolean).join(' · ')}</p>
@@ -81,7 +80,7 @@ const PaymentForm = ({ site, jobs, existing, onClose }: { site: Work; jobs: Work
         const job = String(data.get('job') ?? '');
         const amount = Number(data.get('amount'));
         const date = String(data.get('date') ?? '');
-        const method = String(data.get('method')) as keyof typeof methods;
+        const method = String(data.get('method')) as keyof typeof workPaymentMethods;
         const reference = String(data.get('reference') ?? '');
         if (job && !jobs.some((item) => item.id === job)) return;
         operation.current ??= existing
@@ -115,7 +114,7 @@ const PaymentForm = ({ site, jobs, existing, onClose }: { site: Work; jobs: Work
                 </label>
                 <label className="grid min-w-0 gap-1 text-xs font-semibold">Medio de pago
                     <select className={input} name="method" defaultValue={existing?.paymentMethod ?? 'transfer'}>
-                        {Object.entries(methods).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                        {Object.entries(workPaymentMethods).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
                     </select>
                 </label>
                 <label className="grid min-w-0 gap-1 text-xs font-semibold"><span id="payment-job-label">Trabajo</span>

@@ -29,7 +29,7 @@ export const WorkLaborCosts = ({ labor, totalRecordedCost, agreedBudget }: {
                     </div>
                 ))}
             </dl>
-            <p className="text-xs text-[#717784]">Resultado sobre el presupuesto acordado, con costos reales de Presupuestos y jornales asignados por asistencia.</p>
+            <p className="text-xs text-[#717784]">Resultado sobre el presupuesto acordado, con costos de insumos registrados y jornales asignados por asistencia.</p>
             {currentWeek && (
                 <details className="rounded-lg border border-[#E5E7EB] p-3">
                     <summary className="cursor-pointer text-sm font-semibold">Detalle diario de personal</summary>

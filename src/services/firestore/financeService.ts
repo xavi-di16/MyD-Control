@@ -72,7 +72,9 @@ export const subscribeToMovements = (
     );
 };
 
-export const saveWorkPayment = async (input: {
+export const workPaymentMethods = { transfer: 'Transferencia', cash: 'Efectivo', other: 'Otro' } as const;
+
+export interface WorkPaymentInput {
     id: string;
     userId: string;
     workId: string;
@@ -82,25 +84,35 @@ export const saveWorkPayment = async (input: {
     date: string;
     reference: string;
     createdAt: string;
-}) => {
+}
+
+export const prepareWorkPayment = (input: WorkPaymentInput) => {
     const amount = roundMoney(input.amount);
     if (!Number.isFinite(amount) || amount <= 0 || !isCalendarDate(input.date)) {
         throw new Error('Ingresá un importe y una fecha válidos.');
     }
-    await setDoc(doc(db, MOVEMENTS_COLLECTION, 'work_payment_' + input.id), {
-        userId: input.userId,
-        workId: input.workId,
-        paymentScope: input.paymentScope,
-        paymentMethod: input.paymentMethod,
-        type: 'income',
-        account: 'myd',
-        category: 'Cobranza Obra',
-        source: 'work-payment',
-        description: input.reference.trim(),
-        amount,
-        date: input.date,
-        createdAt: input.createdAt,
-    }, { merge: true });
+    return {
+        ref: doc(db, MOVEMENTS_COLLECTION, 'work_payment_' + input.id),
+        data: {
+            userId: input.userId,
+            workId: input.workId,
+            paymentScope: input.paymentScope,
+            paymentMethod: input.paymentMethod,
+            type: 'income',
+            account: 'myd',
+            category: 'Cobranza Obra',
+            source: 'work-payment',
+            description: input.reference.trim(),
+            amount,
+            date: input.date,
+            createdAt: input.createdAt,
+        },
+    };
+};
+
+export const saveWorkPayment = (input: WorkPaymentInput) => {
+    const { ref, data } = prepareWorkPayment(input);
+    return setDoc(ref, data, { merge: true });
 };
 
 const movementFields = (input: Omit<CreateMovementInput, 'userId' | 'employeeId'>) => ({
@@ -129,16 +141,6 @@ export const updateMovement = (id: string, input: Omit<CreateMovementInput, 'use
 export const deleteMovement = async (movementId: string): Promise<void> => {
     await deleteDoc(doc(db, MOVEMENTS_COLLECTION, movementId));
 };
-
-export interface CreateBudgetItemInput {
-    userId: string;
-    workId: string;
-    type: 'material' | 'labor' | 'other';
-    description: string;
-    quantity: number;
-    unitEstimatedCost: number;
-    unitActualCost: number;
-}
 
 export const subscribeToBudgets = (
     userId: string,
@@ -169,29 +171,4 @@ export const subscribeToBudgets = (
         },
         onError
     );
-};
-
-const budgetFields = (input: Omit<CreateBudgetItemInput, 'userId'>) => ({
-    workId: input.workId,
-    type: input.type,
-    description: input.description.trim(),
-    quantity: Number(input.quantity) || 1,
-    unitEstimatedCost: Number(input.unitEstimatedCost) || 0,
-    unitActualCost: Number(input.unitActualCost) || 0,
-});
-
-export const createBudgetItem = async (input: CreateBudgetItemInput): Promise<string> => {
-    const docRef = await addDoc(collection(db, BUDGETS_COLLECTION), {
-        ...budgetFields(input),
-        userId: input.userId,
-        createdAt: new Date().toISOString(),
-    });
-    return docRef.id;
-};
-
-export const updateBudgetItem = (id: string, input: Omit<CreateBudgetItemInput, 'userId'>) =>
-    updateDoc(doc(db, BUDGETS_COLLECTION, id), budgetFields(input));
-
-export const deleteBudgetItem = async (budgetId: string): Promise<void> => {
-    await deleteDoc(doc(db, BUDGETS_COLLECTION, budgetId));
 };

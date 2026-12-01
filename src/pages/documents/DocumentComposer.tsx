@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { subscribeToWorks } from '../../services/firestore/worksService';
-import { subscribeToBudgets } from '../../services/firestore/financeService';
+import { saveDocumentAmounts, subscribeToWorks } from '../../services/firestore/worksService';
+import { subscribeToBudgets, workPaymentMethods } from '../../services/firestore/financeService';
 import type { BudgetItem, Work } from '../../types';
-import { todayInArgentina } from '../../utils/attendance';
+import { money, todayInArgentina } from '../../utils/attendance';
+import { parseBudgetPrice } from '../../utils/budgetPrice';
 import { groupWorkSites } from '../../utils/workSites';
 import { renderLegacyDocument, type PrintDraft, type PrintSection } from './legacyPrintDocument';
 
@@ -23,18 +24,25 @@ const applyWork = (draft: PrintDraft, work: Work, budget: boolean): PrintDraft =
     }),
 });
 
-export const DocumentComposer = ({ kind, technical = false }: { kind: 'budget' | 'report'; technical?: boolean }) => {
+export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 'report'; reportContext?: 'budget' | 'company' }) => {
     const { user } = useAuth();
     const { state } = useLocation();
     const [params] = useSearchParams();
     const budget = kind === 'budget';
-    const perWork = budget || technical;
+    const technical = reportContext === 'budget';
+    const company = reportContext === 'company';
     const preferredWork: string = params.get('work') ?? state?.workId ?? '';
     const [works, setWorks] = useState<Work[]>([]);
     const [items, setItems] = useState<BudgetItem[]>([]);
     const [workId, setWorkId] = useState(preferredWork);
     const [error, setError] = useState('');
     const [ready, setReady] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [financeError, setFinanceError] = useState('');
+    const [notice, setNotice] = useState('');
+    const [received, setReceived] = useState('');
+    const operation = useRef<{ id: string; createdAt: string }>(null);
+    const busy = useRef(false);
     const frame = useRef<HTMLIFrameElement>(null);
     const prefilled = useRef(!!state?.budgetDraft || !!state?.client);
     const [draft, setDraft] = useState<PrintDraft>(() => {
@@ -48,7 +56,7 @@ export const DocumentComposer = ({ kind, technical = false }: { kind: 'budget' |
     });
 
     useEffect(() => {
-        if (!user || !perWork) return;
+        if (!user || company) return;
         const onError = (err: Error) => setError(err.message);
         const undoWorks = subscribeToWorks(user.uid, (records) => {
             const jobs = groupWorkSites(records).flatMap(({ site, jobs }) => jobs.map((job) => ({
@@ -63,17 +71,62 @@ export const DocumentComposer = ({ kind, technical = false }: { kind: 'budget' |
         }, onError);
         const undoItems = budget ? subscribeToBudgets(user.uid, setItems, onError) : undefined;
         return () => { undoWorks(); undoItems?.(); };
-    }, [user, budget, perWork, preferredWork]);
+    }, [user, budget, company, preferredWork]);
 
     useEffect(() => {
         if (ready && frame.current?.contentDocument) renderLegacyDocument(frame.current.contentDocument, draft, kind);
     }, [draft, kind, ready]);
 
-    const loadWork = () => {
-        const work = works.find((item) => item.id === workId);
-        if (!work) return;
+    const selectedWork = works.find((work) => work.id === workId);
+    const receivedAmount = Number(received);
+
+    const loadWork = (work?: Work) => {
         prefilled.current = true;
-        setDraft((previous) => applyWork(previous, work, budget));
+        if (work) setDraft((previous) => applyWork(previous, work, budget));
+    };
+
+    const chooseWork = (id: string) => {
+        setWorkId(id);
+        setReceived('');
+        setFinanceError('');
+        setNotice('');
+        operation.current = null;
+        loadWork(works.find((work) => work.id === id));
+    };
+
+    const saveAmounts = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (busy.current || !user || !selectedWork) return;
+        const agreedBudget = budget ? parseBudgetPrice(draft.price) : undefined;
+        setFinanceError('');
+        setNotice('');
+        if (budget && agreedBudget === undefined) {
+            setFinanceError('Ingresá un precio total válido en pesos. Por ejemplo, $ 120.000,50.');
+            return;
+        }
+        const form = new FormData(event.currentTarget);
+        const date = String(form.get('date') ?? '');
+        const paymentMethod = String(form.get('method') ?? 'transfer') as keyof typeof workPaymentMethods;
+        const reference = [budget ? 'Presupuesto' : 'Informe', draft.number.trim()].filter(Boolean).join(' ');
+        if (!budget && !receivedAmount) return;
+
+        if (receivedAmount) operation.current ??= { id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+        const payment = receivedAmount && operation.current
+            ? { ...operation.current, userId: user.uid, amount: receivedAmount, date, paymentMethod, reference } : undefined;
+        busy.current = true;
+        setSaving(true);
+        try {
+            await saveDocumentAmounts(selectedWork.id, agreedBudget, payment);
+            operation.current = null;
+            setReceived('');
+            setNotice(payment ? (budget ? 'Presupuesto actualizado y cobro registrado en Caja MYD.' : 'Cobro registrado en Caja MYD.')
+                : 'Importe del presupuesto actualizado en la obra.');
+        } catch (err) {
+            setFinanceError(err instanceof Error ? err.message : 'No se pudieron guardar los importes.');
+        } finally {
+            busy.current = false;
+            setSaving(false);
+        }
     };
 
     const loadItems = () => {
@@ -99,15 +152,17 @@ export const DocumentComposer = ({ kind, technical = false }: { kind: 'budget' |
 
     const template = budget ? 'presupuesto' : 'informe';
     const workQuery = workId ? '?work=' + encodeURIComponent(workId) : '';
-    const from = technical ? '/budgets/document' + workQuery : budget && preferredWork ? '/works/' + encodeURIComponent(preferredWork) : budget ? '/budgets' : '/reports';
+    const returnWorkId: string | undefined = state?.returnWorkId;
+    const from = technical ? '/documents/budget' + workQuery : company ? '/reports'
+        : returnWorkId ? '/works/' + encodeURIComponent(returnWorkId) : '/documents';
     return (
         <div className="space-y-4">
-            <Link to={from} state={technical ? { budgetDraft: state?.budgetDraft } : undefined} className="text-sm font-semibold hover:underline">
-                ← {technical ? 'Volver al presupuesto' : budget && preferredWork ? 'Volver a la obra' : budget ? 'Volver a Presupuestos' : 'Volver a Informes y Cierres'}
+            <Link to={from} state={technical ? { budgetDraft: state?.budgetDraft, returnWorkId } : undefined} className="text-sm font-semibold hover:underline">
+                ← {technical ? 'Volver al presupuesto' : company ? 'Volver a Informes y Cierres' : returnWorkId ? 'Volver a la obra' : 'Volver a Documentos'}
             </Link>
             <section className="space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6">
                 <header className="flex flex-wrap items-center justify-between gap-3">
-                    <h1 className="text-2xl font-bold">{budget ? 'Presupuesto para el cliente' : technical ? 'Informe técnico del presupuesto' : 'Informe de la empresa'}</h1>
+                    <h1 className="text-2xl font-bold">{budget ? 'Presupuesto para el cliente' : company ? 'Informe de la empresa' : technical ? 'Informe técnico del presupuesto' : 'Informe técnico'}</h1>
                     <button type="button" disabled={!ready} className="min-h-11 rounded-lg bg-[#F5C518] px-4 text-sm font-bold disabled:opacity-50"
                         onClick={() => {
                             const preview = frame.current;
@@ -119,21 +174,21 @@ export const DocumentComposer = ({ kind, technical = false }: { kind: 'budget' |
                     </button>
                 </header>
                 {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-                {budget && workId && <Link to={'/budgets/technical-report' + workQuery}
-                    state={{ budgetDraft: draft, client: draft.client, detail: draft.detail, reportText: 'REFERENCIA: Presupuesto ' + draft.number }}
+                {budget && selectedWork && <Link to={'/documents/technical-report' + workQuery}
+                    state={{ budgetDraft: draft, returnWorkId, client: draft.client, detail: draft.detail, reportText: 'REFERENCIA: Presupuesto ' + draft.number }}
                     className="inline-flex min-h-11 items-center rounded-lg border border-[#E5E7EB] px-3 text-sm font-bold">
                     Preparar informe técnico PDF
                 </Link>}
-                {perWork && <div className="flex flex-wrap items-end gap-2 border-b border-[#E5E7EB] pb-4">
+                {!company && <div className="flex flex-wrap items-end gap-2 border-b border-[#E5E7EB] pb-4">
                     <label className={label + ' min-w-0 flex-1'}><span id="document-work-label">Trabajo</span>
-                        <select aria-labelledby="document-work-label" className={input} value={workId} disabled={technical} onChange={(event) => setWorkId(event.target.value)}>
-                            <option value="">Elegí un trabajo</option>
-                            {works.map((work) => <option key={work.id} value={work.id}>{work.name}</option>)}
+                        <select aria-labelledby="document-work-label" className={input} value={workId} disabled={technical || saving} onChange={(event) => chooseWork(event.target.value)}>
+                            <option value="">Documento sin vincular a una obra</option>
+                            {works.map((work) => <option key={work.id} value={work.id}>{[work.name, work.address].filter(Boolean).join(' · ')}</option>)}
                         </select>
                     </label>
-                    <button type="button" className={button + ' disabled:opacity-50'} disabled={!works.some((work) => work.id === workId)} onClick={loadWork}>Usar datos de la obra</button>
-                    {budget && <button type="button" className={button + ' disabled:opacity-50'} disabled={!items.some((item) => item.workId === workId)} onClick={loadItems}>
-                        Agregar ítems al alcance
+                    <button type="button" className={button + ' disabled:opacity-50'} disabled={!selectedWork || saving} onClick={() => loadWork(selectedWork)}>Usar datos de la obra</button>
+                    {budget && items.some((item) => item.workId === workId) && <button type="button" className={button} onClick={loadItems}>
+                        Usar ítems ya registrados
                     </button>}
                 </div>}
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -150,7 +205,7 @@ export const DocumentComposer = ({ kind, technical = false }: { kind: 'budget' |
                     <textarea className={input} rows={budget ? 3 : 12} value={draft.description}
                         onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
                 </label>
-                {!perWork && state?.internalSummary && <button type="button" className={button}
+                {company && state?.internalSummary && <button type="button" className={button}
                     disabled={draft.description.includes(state.internalSummary)}
                     onClick={() => setDraft({ ...draft, description: [draft.description, state.internalSummary].filter(Boolean).join('\n\n') })}>
                     Agregar resumen financiero interno
@@ -171,7 +226,7 @@ export const DocumentComposer = ({ kind, technical = false }: { kind: 'budget' |
                     <label className={label}>Aclaraciones técnicas<textarea className={input} rows={3} value={draft.notes}
                         onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></label>
                     <div className="grid gap-3 sm:grid-cols-2">
-                        <label className={label}>Precio total<input className={input} value={draft.price}
+                        <label className={label}>Precio total<input className={input} value={draft.price} inputMode="decimal" disabled={saving}
                             onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
                         <label className={label}>Plazo estimado<input className={input} value={draft.deadline}
                             onChange={(event) => setDraft({ ...draft, deadline: event.target.value })} /></label>
@@ -179,6 +234,38 @@ export const DocumentComposer = ({ kind, technical = false }: { kind: 'budget' |
                     <label className={label}>Forma de pago<textarea className={input} rows={3} value={draft.payment}
                         onChange={(event) => setDraft({ ...draft, payment: event.target.value })} /></label>
                 </>}
+                {!company && selectedWork && (
+                    <form onSubmit={(event) => void saveAmounts(event)} aria-label="Importes de la obra" className="space-y-3 rounded-lg border border-[#E5E7EB] bg-[#F5F6F8] p-4">
+                        <h2 className="font-bold">Importes de la obra</h2>
+                        <p className="text-sm text-[#525866]">{budget ? 'El precio total actualiza el presupuesto del trabajo. ' : ''}
+                            Si recibiste un cobro nuevo, ingresalo acá para registrarlo en Caja MYD.</p>
+                        <p className="text-sm">Ya cobrado en este trabajo <strong>{money(selectedWork.collectedAmount)}</strong></p>
+                        <fieldset disabled={saving} className="grid gap-2 sm:grid-cols-3">
+                            <label className={label}>Importe cobrado ($)
+                                <input className={input} type="number" min="0" step="0.01" placeholder="Opcional" value={received}
+                                    onChange={(event) => setReceived(event.target.value)} />
+                            </label>
+                            {receivedAmount > 0 && <>
+                                <label className={label}>Fecha del cobro
+                                    <input className={input} type="date" name="date" defaultValue={todayInArgentina()} required />
+                                </label>
+                                <label className={label}>Medio de pago
+                                    <select className={input} name="method" defaultValue="transfer">
+                                        {Object.entries(workPaymentMethods).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                                    </select>
+                                </label>
+                            </>}
+                        </fieldset>
+                        {financeError && <p role="alert" className="text-sm text-red-700">{financeError}</p>}
+                        {notice && <p role="status" className="text-sm text-green-800">{notice}</p>}
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button className={button + ' disabled:opacity-50'} disabled={saving || (!budget && receivedAmount <= 0)}>
+                                {saving ? 'Guardando…' : budget ? 'Guardar en la obra' : 'Guardar cobro'}
+                            </button>
+                            <Link to={'/works/' + encodeURIComponent(selectedWork.id) + '#cobros'} className="text-sm font-semibold hover:underline">Ver cobros de la obra</Link>
+                        </div>
+                    </form>
+                )}
             </section>
             <section className="overflow-x-auto rounded-xl border border-[#E5E7EB] bg-[#555]" aria-label="Vista previa de impresión">
                 <iframe ref={frame} src={'/plantillas/' + template + '.html'} title="Vista previa del PDF" onLoad={() => setReady(true)}

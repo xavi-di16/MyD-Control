@@ -14,7 +14,7 @@ import {
 import { db } from '../firebase/firebase';
 import type { Work, WorkStatus } from '../../types';
 import { mapPosition } from '../../utils/coordinates';
-import { subscribeToMovements } from './financeService';
+import { prepareWorkPayment, subscribeToMovements, type WorkPaymentInput } from './financeService';
 
 const WORKS_COLLECTION = 'works';
 
@@ -132,6 +132,20 @@ export const updateWork = async (
     updates: Partial<Omit<Work, 'id' | 'userId' | 'createdAt'>>
 ): Promise<void> => {
     await updateDoc(doc(db, WORKS_COLLECTION, workId), updates);
+};
+
+export const saveDocumentAmounts = async (
+    workId: string,
+    agreedBudget: number | undefined,
+    payment?: Omit<WorkPaymentInput, 'workId' | 'paymentScope'>,
+) => {
+    const batch = writeBatch(db);
+    if (agreedBudget !== undefined) batch.update(doc(db, WORKS_COLLECTION, workId), { agreedBudget });
+    if (payment) {
+        const { ref, data } = prepareWorkPayment({ ...payment, workId, paymentScope: 'job' });
+        batch.set(ref, data, { merge: true });
+    }
+    await batch.commit();
 };
 
 export const deleteWork = async (workId: string, remainingJobs: Work[] = [], site?: Work): Promise<void> => {

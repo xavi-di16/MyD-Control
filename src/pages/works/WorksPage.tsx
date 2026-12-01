@@ -265,7 +265,7 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
                                         setMode(undefined);
                                     }} />
                                     : <div className="flex flex-wrap gap-2">
-                                        <Link to={'/budgets/document?work=' + encodeURIComponent(job.id)} className={primary}>Presupuesto PDF</Link>
+                                        <Link to={'/documents/budget?work=' + encodeURIComponent(job.id)} state={{ returnWorkId: job.id }} className={primary}>Presupuesto PDF</Link>
                                         <button type="button" onClick={() => setMode(job)} className={secondary}>Editar trabajo</button>
                                         <button type="button" onClick={() => void remove(job)} className={secondary + ' text-red-700'}>Eliminar trabajo</button>
                                     </div>}

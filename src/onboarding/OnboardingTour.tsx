@@ -61,9 +61,9 @@ const TOUR_STEPS: TourStep[] = [
         id: 'finance-reports',
         route: '/finance',
         badge: 'Finanzas y Cierres',
-        title: 'Caja, Presupuestos e Informes PDF',
+        title: 'Caja y documentos PDF',
         description:
-            'Separa los movimientos operativos de Caja MYD de los gastos domésticos, controla desvíos de materiales en Presupuestos y genera cierres semanales en PDF desde Informes.',
+            'Consultá los movimientos de Caja MYD y Caja Personal, creá presupuestos e informes técnicos en Documentos y prepará cierres semanales desde Informes y Cierres.',
         tip: 'Ya estás listo para operar. Puedes volver a abrir esta guía cuando quieras desde el botón "Guía rápida" arriba.',
     },
 ];

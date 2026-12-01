@@ -1,6 +1,6 @@
 // src/App.tsx
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { RequireAuth } from './routes/RequireAuth';
 import { RoleLayout } from './routes/RoleLayout';
@@ -10,10 +10,15 @@ import { TasksPage } from './pages/tasks/TasksPage';
 import { EmployeesPage } from './pages/employees/EmployeesPage';
 import { NewWorkPage, WorkDetailPage, WorksPage } from './pages/works/WorksPage';
 import { FinancePage } from './pages/finance/FinancePage';
-import { BudgetsPage } from './pages/budgets/BudgetsPage';
 import { ReportsPage } from './pages/reports/ReportsPage';
 import { EmployeeEnrollmentPage } from './pages/auth/EmployeeEnrollmentPage';
 import { DocumentComposer } from './pages/documents/DocumentComposer';
+import { DocumentsPage } from './pages/documents/DocumentsPage';
+
+const DocumentRedirect = ({ pathname }: { pathname: string }) => {
+  const { search, state } = useLocation();
+  return <Navigate to={{ pathname, search }} replace state={state} />;
+};
 
 export const App: React.FC = () => {
   return (
@@ -38,11 +43,15 @@ export const App: React.FC = () => {
             <Route path="employees/*" element={<EmployeesPage />} />
             <Route path="finance" element={<FinancePage />} />
             <Route path="finance/personal" element={<FinancePage key="personal" account="household" />} />
-            <Route path="budgets" element={<BudgetsPage />} />
-            <Route path="budgets/document" element={<DocumentComposer key="budget" kind="budget" />} />
-            <Route path="budgets/technical-report" element={<DocumentComposer key="technical" kind="report" technical />} />
+            <Route path="documents" element={<DocumentsPage />} />
+            <Route path="documents/budget" element={<DocumentComposer key="budget" kind="budget" />} />
+            <Route path="documents/report" element={<DocumentComposer key="report" kind="report" />} />
+            <Route path="documents/technical-report" element={<DocumentComposer key="technical" kind="report" reportContext="budget" />} />
+            <Route path="budgets" element={<DocumentRedirect pathname="/documents" />} />
+            <Route path="budgets/document" element={<DocumentRedirect pathname="/documents/budget" />} />
+            <Route path="budgets/technical-report" element={<DocumentRedirect pathname="/documents/technical-report" />} />
             <Route path="reports" element={<ReportsPage />} />
-            <Route path="reports/document" element={<DocumentComposer key="report" kind="report" />} />
+            <Route path="reports/document" element={<DocumentComposer key="company" kind="report" reportContext="company" />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
