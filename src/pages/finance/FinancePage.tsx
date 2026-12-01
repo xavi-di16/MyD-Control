@@ -15,17 +15,22 @@ import { todayInArgentina } from '../../utils/attendance';
 const businessCategories = ['Materiales', 'Jornales / Adelantos', 'Herramientas / Inversión', 'Pago de Deuda', 'General'];
 const personalCategories = ['Hogar / Personal', 'Alimentos', 'Servicios', 'Transporte', 'General'];
 
+type FormFeedback = { kind: 'success' | 'error'; text: string; movementId?: string };
+const cashName = (account: AccountType) => account === 'household' ? 'Caja Personal' : 'Caja MYD';
+
 export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
     const personal = account === 'household';
     const categories = personal ? personalCategories : businessCategories;
     const { user } = useAuth();
     const [movements, setMovements] = useState<Movement[]>([]);
     const [works, setWorks] = useState<Work[]>([]);
-    const [error, setError] = useState<string | null>(null);
+    const [ledgerError, setLedgerError] = useState('');
+    const [loading, setLoading] = useState(true);
     const [editing, setEditing] = useState<string | null>(null);
     const [editingAccount, setEditingAccount] = useState(account);
-    const [saving, setSaving] = useState(false);
-    const [notice, setNotice] = useState('');
+    const [pending, setPending] = useState<'save' | 'delete' | null>(null);
+    const [feedback, setFeedback] = useState<FormFeedback>();
+    const activeOperation = useRef(false);
     const form = useRef<HTMLFormElement>(null);
 
     const [type, setType] = useState<MovementType>('expense');
@@ -39,14 +44,17 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
         if (!user) return;
         const unsubMov = subscribeToMovements(
             user.uid,
-            (data) => setMovements(data),
-            (err) => setError(err.message),
+            (data) => { setMovements(data); setLoading(false); },
+            (err) => {
+                setLedgerError('No se pudo cargar el libro diario. ' + err.message);
+                setLoading(false);
+            },
             { account }
         );
         const unsubWorks = subscribeToWorks(
             user.uid,
             (data) => setWorks(data),
-            (err) => setError(err.message)
+            (err) => setLedgerError('No se pudo cargar el listado de obras. ' + err.message)
         );
         return () => {
             unsubMov();
@@ -55,6 +63,7 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
     }, [user, account]);
 
     const startEditing = (movement: Movement) => {
+        if (activeOperation.current) return;
         setEditing(movement.id);
         setEditingAccount(account);
         setType(movement.type);
@@ -63,8 +72,7 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
         setAmount(String(movement.amount));
         setDate(movement.date);
         setWorkId(movement.workId ?? '');
-        setError(null);
-        setNotice('');
+        setFeedback(undefined);
         form.current?.scrollIntoView({ block: 'start' });
         form.current?.querySelector('select')?.focus({ preventScroll: true });
     };
@@ -81,26 +89,49 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (!user || !description.trim() || !amount || saving) return;
-        setSaving(true);
-        setError(null);
-        setNotice('');
+        if (!user || !description.trim() || !amount || activeOperation.current) return;
+        activeOperation.current = true;
+        setPending('save');
+        setFeedback(undefined);
         try {
             const target = editing ? editingAccount : account;
             const input = { workId: target === 'household' ? '' : workId, type, account: target, category, description, amount: Number(amount), date };
+            let movementId: string;
             if (editing) {
                 await updateMovement(editing, input);
-                if (target !== account) setNotice('Movimiento trasladado a ' + (target === 'household' ? 'Caja Personal.' : 'Caja MYD.'));
+                movementId = editing;
                 cancelEditing();
             } else {
-                await createMovement({ userId: user.uid, ...input });
+                movementId = await createMovement({ userId: user.uid, ...input });
                 setDescription('');
                 setAmount('');
             }
+            setFeedback(target === account
+                ? { kind: 'success', text: 'Movimiento guardado en ' + cashName(account) + '.', movementId }
+                : { kind: 'success', text: 'Movimiento trasladado a ' + cashName(target) + '.' });
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Error al guardar movimiento.');
+            const reason = err instanceof Error ? ' ' + err.message : '';
+            setFeedback({ kind: 'error', text: 'No se pudo guardar el movimiento. Los datos siguen en el formulario.' + reason });
         } finally {
-            setSaving(false);
+            activeOperation.current = false;
+            setPending(null);
+        }
+    };
+
+    const removeMovement = async (movement: Movement) => {
+        if (activeOperation.current || !window.confirm('¿Eliminar «' + (movement.description || movement.category) + '» de ' + cashName(account) + '?')) return;
+        activeOperation.current = true;
+        setPending('delete');
+        setLedgerError('');
+        try {
+            await deleteMovement(movement.id);
+            if (editing === movement.id) cancelEditing();
+            if (feedback?.movementId === movement.id) setFeedback(undefined);
+        } catch (err) {
+            setLedgerError('No se pudo eliminar el movimiento.' + (err instanceof Error ? ' ' + err.message : ''));
+        } finally {
+            activeOperation.current = false;
+            setPending(null);
         }
     };
 
@@ -109,6 +140,8 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
     const availableBalance = totalIncome - totalExpense;
     const targetPersonal = editing ? editingAccount === 'household' : personal;
     const formCategories = targetPersonal ? personalCategories : businessCategories;
+    const savedRow = feedback?.movementId && movements.some((movement) => movement.id === feedback.movementId)
+        ? 'movement-' + feedback.movementId : undefined;
 
     const worksMap: Record<string, string> = {};
     works.forEach((w) => {
@@ -117,12 +150,11 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
 
     return (
         <div className="space-y-6">
-            {notice && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
             {/* Cabecera */}
             <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-[#171717] tracking-tight">
-                        {personal ? 'Caja Personal' : 'Caja MYD'}
+                        {cashName(account)}
                     </h1>
                     <p className="text-xs text-[#717784] mt-0.5">
                         {personal ? 'Ingresos y gastos personales.' : 'Cobranzas de obras y gastos del negocio.'}
@@ -134,12 +166,6 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                     {personal ? 'Ir a Caja MYD' : 'Ir a Caja Personal'}
                 </Link>
             </div>
-
-            {error && (
-                <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-red-700 text-xs font-medium">
-                    {error}
-                </div>
-            )}
 
             {/* Tarjetas de Resumen Financiero */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -175,10 +201,10 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                 <div className="flex items-center gap-2 border-b border-[#E5E7EB] pb-3">
                     <span className="w-2 h-4 rounded-xs bg-[#F5C518]" />
                     <h2 className="text-base font-bold text-[#171717]">{editing ? 'Editar movimiento de caja' : 'Registrar Movimiento de Caja'}</h2>
-                    {editing && <button type="button" disabled={saving} onClick={cancelEditing} className="ml-auto text-sm font-semibold hover:underline">Cancelar edición</button>}
+                    {editing && <button type="button" disabled={pending !== null} onClick={cancelEditing} className="ml-auto text-sm font-semibold hover:underline">Cancelar edición</button>}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <fieldset disabled={pending !== null} className="grid min-w-0 grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                     <div>
                         <label htmlFor="finance-type" className="block text-xs font-semibold text-[#171717] mb-1">Tipo</label>
                         <select
@@ -271,22 +297,31 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                     <div className="flex items-end">
                         <button
                             type="submit"
-                            disabled={saving}
-                            className="w-full py-2 bg-[#F5C518] hover:bg-[#E0AD00] text-[#171717] font-bold rounded-lg text-xs transition cursor-pointer"
+                            className="w-full py-2 bg-[#F5C518] hover:bg-[#E0AD00] text-[#171717] font-bold rounded-lg text-xs transition cursor-pointer disabled:cursor-wait disabled:opacity-60"
                         >
-                            {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Guardar'}
+                            {pending === 'save' ? 'Guardando…' : editing ? 'Guardar cambios' : 'Guardar'}
                         </button>
                     </div>
-                </div>
+                </fieldset>
+                {feedback && <p role={feedback.kind === 'error' ? 'alert' : 'status'}
+                    className={'rounded-lg p-3 text-sm ' + (feedback.kind === 'error' ? 'bg-red-50 text-red-800' : 'bg-green-50 text-green-800')}>
+                    {feedback.text}{savedRow && <> <a href={'#' + savedRow} className="font-semibold underline">Ver movimiento</a></>}
+                </p>}
                 {!personal && <p className="text-xs text-[#525866]">Para acreditar un cobro al saldo de una obra, registralo desde su ficha.</p>}
             </form>
 
             {/* Tabla del Libro Diario */}
             <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 shadow-2xs">
-                <h2 className="text-base font-bold text-[#171717] mb-4">Libro Diario de Movimientos</h2>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-[#171717]">Libro Diario de Movimientos</h2>
+                    {movements.length > 0 && <p className="text-sm text-[#525866]">
+                        {movements.length} {movements.length === 1 ? 'movimiento' : 'movimientos'}
+                    </p>}
+                </div>
+                {ledgerError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{ledgerError}</p>}
                 {movements.length === 0 ? (
-                    <p className="text-xs text-[#717784] py-6 text-center">
-                        Todavía no hay movimientos en esta caja.
+                    !ledgerError && <p className="text-xs text-[#717784] py-6 text-center">
+                        {loading ? 'Cargando movimientos…' : 'Todavía no hay movimientos en esta caja.'}
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
@@ -302,7 +337,8 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                             </thead>
                             <tbody className="divide-y divide-[#E5E7EB]">
                                 {movements.map((mov) => (
-                                    <tr key={mov.id} className="hover:bg-[#F5F6F8]/60 transition">
+                                    <tr key={mov.id} id={'movement-' + mov.id}
+                                        className={'scroll-mt-24 hover:bg-[#F5F6F8]/60 transition ' + (mov.id === feedback?.movementId ? 'bg-[#FFF8DE]' : '')}>
                                         <td className="py-3 px-3 font-mono-num text-[#717784]">{mov.date}</td>
                                         <td className="py-3 px-3 font-medium text-[#171717]">{mov.category}</td>
                                         <td className="py-3 px-3 text-[#171717]">
@@ -323,10 +359,11 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                                             {mov.source === 'payroll' ? <Link to={'/employees?movement=' + encodeURIComponent(mov.id)} className="font-semibold hover:underline">Editar en Liquidación</Link>
                                             : mov.source === 'work-payment' ? <Link to={'/works/' + encodeURIComponent(mov.workId ?? '') + '#cobros'}
                                                 className="font-semibold hover:underline">Ver cobro en obra</Link> : <>
-                                            <button type="button" disabled={saving} onClick={() => startEditing(mov)} className="mr-3 font-semibold hover:underline">Editar</button>
+                                            <button type="button" disabled={pending !== null} onClick={() => startEditing(mov)} className="mr-3 font-semibold hover:underline">Editar</button>
                                             <button
                                                 type="button"
-                                                onClick={() => deleteMovement(mov.id)}
+                                                disabled={pending !== null}
+                                                onClick={() => void removeMovement(mov)}
                                                 className="text-red-600 hover:text-red-800 font-semibold hover:underline cursor-pointer"
                                             >
                                                 Eliminar

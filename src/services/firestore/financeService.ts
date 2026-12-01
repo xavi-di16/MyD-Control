@@ -9,6 +9,7 @@ import {
     query,
     where,
     onSnapshot,
+    Timestamp,
     type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase/firebase';
@@ -43,11 +44,15 @@ export const subscribeToMovements = (
     return onSnapshot(
         q,
         (snapshot) => {
+            const today = new Date().toISOString().slice(0, 10);
             const items = snapshot.docs.flatMap((docSnap): Movement[] => {
                 const data = docSnap.data();
                 if (data.source === 'payroll' && data.voided === true) return [];
                 const account: AccountType = data.account === 'household' ? 'household' : 'myd';
                 if (options?.account && account !== options.account) return [];
+                const date = typeof data.date === 'string' && data.date ? data.date : today;
+                const createdAt = data.createdAt instanceof Timestamp ? data.createdAt.toDate().toISOString()
+                    : typeof data.createdAt === 'string' && data.createdAt ? data.createdAt : date + 'T00:00:00.000Z';
                 return [{
                     id: docSnap.id,
                     userId: data.userId,
@@ -58,14 +63,14 @@ export const subscribeToMovements = (
                     category: data.category || 'General',
                     description: data.description || '',
                     amount: Number(data.amount) || 0,
-                    date: data.date || new Date().toISOString().slice(0, 10),
-                    createdAt: data.createdAt || new Date().toISOString(),
+                    date,
+                    createdAt,
                     source: data.source === 'payroll' || data.source === 'work-payment' ? data.source : undefined,
                     paymentMethod: data.paymentMethod || undefined,
                     paymentScope: data.paymentScope || undefined,
                 }];
             });
-            items.sort((a, b) => b.date.localeCompare(a.date));
+            items.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
             onData(items);
         },
         onError
