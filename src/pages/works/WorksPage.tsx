@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { driveAction } from '../../services/drive/driveService';
+import type { ArchivedBudget } from '../../services/drive/archiveTypes';
 import { useAuth } from '../../contexts/AuthContext';
 import type { BudgetItem, WeeklyJournal, Work, WorkStatus } from '../../types';
 import { subscribeToJournals } from '../../services/firestore/attendanceService';
@@ -155,6 +157,7 @@ export const WorkDetailPage = () => {
 };
 
 const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
+    const { user } = useAuth();
     const navigate = useNavigate();
     const { hash } = useLocation();
     const { works, error } = useWorks(userId);
@@ -167,8 +170,18 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
     const [costError, setCostError] = useState('');
     const [journals, setJournals] = useState<WeeklyJournal[]>();
     const [items, setItems] = useState<BudgetItem[]>();
+    const [savedBudgets, setSavedBudgets] = useState<ArchivedBudget[]>([]);
     const [grouping, setGrouping] = useState(false);
     const markers = markersFromWorks(group ? [{ ...group.site, status: group.status }] : []);
+
+    useEffect(() => {
+        if (!user) return;
+        const controller = new AbortController();
+        void driveAction(user, 'budgets', {}, controller.signal).then(({ budgets }) => {
+            if (!controller.signal.aborted) setSavedBudgets(budgets ?? []);
+        }).catch(() => {});
+        return () => controller.abort();
+    }, [user]);
 
     useEffect(() => { window.scrollTo(0, 0); }, []);
     useEffect(() => {
@@ -246,8 +259,9 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
                         }} />)}
                     <section className={card + ' space-y-3'} aria-labelledby="site-jobs">
                         <h2 id="site-jobs" className="text-lg font-bold">Trabajos de la obra</h2>
-                        {group.jobs.map((job) => (
-                            <article key={job.id} className="space-y-2 rounded-lg border border-[#E5E7EB] p-3">
+                        {group.jobs.map((job) => {
+                            const savedBudget = savedBudgets.find((record) => record.workId === job.id);
+                            return <article key={job.id} className="space-y-2 rounded-lg border border-[#E5E7EB] p-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <h3 className="font-bold">{job.name}</h3><StatusBadge status={job.status} />
                                 </div>
@@ -265,12 +279,14 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
                                         setMode(undefined);
                                     }} />
                                     : <div className="flex flex-wrap gap-2">
-                                        <Link to={'/documents/budget?work=' + encodeURIComponent(job.id)} state={{ returnWorkId: job.id }} className={primary}>Presupuesto PDF</Link>
+                                        {savedBudget && <a href={savedBudget.url} target="_blank" rel="noreferrer" className={primary}>Abrir presupuesto PDF</a>}
+                                        <Link to={'/documents/budget?work=' + encodeURIComponent(job.id)} state={{ returnWorkId: job.id, editSavedBudget: !!savedBudget }}
+                                            className={savedBudget ? secondary : primary}>{savedBudget ? 'Editar presupuesto' : 'Presupuesto PDF'}</Link>
                                         <button type="button" onClick={() => setMode(job)} className={secondary}>Editar trabajo</button>
                                         <button type="button" onClick={() => void remove(job)} className={secondary + ' text-red-700'}>Eliminar trabajo</button>
                                     </div>}
-                            </article>
-                        ))}
+                            </article>;
+                        })}
                         {groups.length > 1 && <details className="border-t border-[#E5E7EB] pt-2">
                             <summary className="cursor-pointer text-sm font-semibold">Agrupar trabajos de otra ficha</summary>
                             <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={async (event) => {

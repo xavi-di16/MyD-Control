@@ -14,6 +14,7 @@ import {
 import { db } from '../firebase/firebase';
 import type { Work, WorkStatus } from '../../types';
 import { mapPosition } from '../../utils/coordinates';
+import { readWork } from '../../utils/workRecords';
 import { prepareWorkPayment, subscribeToMovements, type WorkPaymentInput } from './financeService';
 
 const WORKS_COLLECTION = 'works';
@@ -56,31 +57,7 @@ export const subscribeToWorks = (
     const stopWorks = onSnapshot(
         q,
         (snapshot) => {
-            const items: Work[] = snapshot.docs.map((docSnap) => {
-                const data = docSnap.data();
-                const position = mapPosition(data.latitude, data.longitude);
-                return {
-                    id: docSnap.id,
-                    userId: data.userId,
-                    name: data.name,
-                    client: data.client || '',
-                    description: data.description || '',
-                    address: data.address || '',
-                    locality: data.locality || '',
-                    siteId: data.siteId || undefined,
-                    locationApproximate: data.locationApproximate === true,
-                    latitude: position?.[0] ?? null,
-                    longitude: position?.[1] ?? null,
-                    agreedBudget: Number(data.agreedBudget) || 0,
-                    collectedAmount: Number(data.collectedAmount) || 0,
-                    legacyCollectedAmount: Number(data.collectedAmount) || 0,
-                    estimatedCosts: Number(data.estimatedCosts) || 0,
-                    status: (data.status as WorkStatus) || 'active',
-                    startDate: data.startDate || new Date().toISOString().slice(0, 10),
-                    estimatedEndDate: data.estimatedEndDate || undefined,
-                    createdAt: data.createdAt || new Date().toISOString(),
-                };
-            });
+            const items = snapshot.docs.map((work) => readWork(work.id, work.data()));
             items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
             works = items;
             publish();

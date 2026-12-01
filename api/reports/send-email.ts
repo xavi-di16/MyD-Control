@@ -1,29 +1,7 @@
-// api/reports/send-email.ts
 import nodemailer from 'nodemailer';
-
-interface RequestTaskItem {
-    title: string;
-    description?: string;
-    status: string;
-    priority: string;
-    dueDate?: string;
-}
-
-interface RequestBody {
-    recipientEmail?: string;
-    userName?: string;
-    tasks?: RequestTaskItem[];
-}
-
-interface VercelRequestLike {
-    method?: string;
-    body?: RequestBody | string;
-}
-
-interface VercelResponseLike {
-    status: (code: number) => VercelResponseLike;
-    json: (data: Record<string, unknown>) => void;
-}
+import { apiBody, apiFailure, businessSession, firebaseAdmin, type ApiRequest, type ApiResponse } from '../../server/firebaseAdmin.ts';
+import { loadCompanySummary, reportingPeriod } from '../../server/companySummary.ts';
+import { financialRows, summaryPeriodLabel, type SummaryTask } from '../../src/utils/companySummary.ts';
 
 function escapeHtml(text: string): string {
     return text
@@ -75,7 +53,7 @@ function getPriorityBadgeHtml(priority: string): string {
     return '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background-color:#FEF9C3;color:#854D0E;font-size:11px;font-weight:700;">Media</span>';
 }
 
-function renderTaskListCard(title: string, items: RequestTaskItem[], emptyMessage: string): string {
+function renderTaskListCard(title: string, items: SummaryTask[], emptyMessage: string): string {
     const bodyHtml =
         items.length === 0
             ? `<div style="padding:18px 20px;font-size:13px;color:#717784;">${escapeHtml(emptyMessage)}</div>`
@@ -89,7 +67,7 @@ function renderTaskListCard(title: string, items: RequestTaskItem[], emptyMessag
                   ${escapeHtml(task.title)}
                 </div>
                 <div style="font-size:12px;color:#717784;">
-                  ${getPriorityBadgeHtml(task.priority)}
+                  ${getPriorityBadgeHtml(task.priority || 'medium')}
                   <span style="margin-left:8px;vertical-align:middle;">${formatDueDate(task.dueDate)}</span>
                 </div>
               </div>
@@ -107,22 +85,17 @@ function renderTaskListCard(title: string, items: RequestTaskItem[], emptyMessag
   `;
 }
 
-export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
+export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Método no permitido. Usa POST.' });
     }
 
     try {
-        const parsedBody: RequestBody =
-            typeof req.body === 'string' ? (JSON.parse(req.body) as RequestBody) : req.body || {};
-
-        const { recipientEmail, userName, tasks } = parsedBody;
-
-        if (!recipientEmail || !Array.isArray(tasks)) {
-            return res.status(400).json({
-                error: 'Datos inválidos: se requiere recipientEmail y el listado de tareas.',
-            });
-        }
+        const firebase = firebaseAdmin();
+        const user = await businessSession(req, firebase);
+        if (!user.email) return res.status(400).json({ error: 'Tu cuenta necesita un correo para recibir el resumen.' });
+        const period = reportingPeriod(apiBody(req).period);
+        const summary = await loadCompanySummary(firebase.db, user.uid, period);
 
         const gmailUser = process.env.GMAIL_USER;
         const gmailAppPassword = process.env.GMAIL_APP_PASSWORD;
@@ -145,9 +118,8 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
             },
         });
 
-        const pendingTasks = tasks.filter((t) => t.status !== 'completed');
-        const completedTasks = tasks.filter((t) => t.status === 'completed');
-        const total = tasks.length;
+        const { pending: pendingTasks, completed: completedTasks } = summary;
+        const total = pendingTasks.length + completedTasks.length;
         const completedCount = completedTasks.length;
         const pendingCount = pendingTasks.length;
         const progressPercent = total > 0 ? Math.round((completedCount / total) * 100) : 0;
@@ -191,7 +163,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
               </div>
 
               <p style="margin:10px 0 0 0;font-size:12px;color:#A1A1AA;">
-                ${userName ? `${escapeHtml(userName)} · ` : ''}${completedCount} de ${total} tareas completadas
+                ${typeof user.name === 'string' ? `${escapeHtml(user.name)} · ` : ''}${completedCount} de ${total} tareas completadas
               </p>
             </div>
 
@@ -209,6 +181,12 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
                 </td>
               </tr>
             </table>
+
+            <div style="background-color:#FFFFFF;border:1px solid #E5E7EB;border-radius:14px;padding:16px 20px;margin-top:16px;">
+              <strong>Resumen financiero · Caja MYD</strong>
+              <p style="font-size:12px;color:#717784;">${summaryPeriodLabel(period)}</p>
+              ${financialRows(summary).map(([label, value]) => `<p style="font-size:14px;">${label} <strong>${value}</strong></p>`).join('')}
+            </div>
 
             <!-- Listado de Tareas Pendientes -->
             ${renderTaskListCard(
@@ -240,8 +218,8 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
 
         const info = await transporter.sendMail({
             from: `"MYD Control" <${gmailUser}>`,
-            to: recipientEmail,
-            subject: `MYD Control · Resumen de tareas (${progressPercent}% completado)`,
+            to: user.email,
+            subject: `MYD Control · Avances y finanzas · ${summaryPeriodLabel(period)}`,
             html: htmlBody,
         });
 
@@ -250,9 +228,6 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
             messageId: info.messageId,
         });
     } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : 'Error desconocido en Nodemailer';
-        return res.status(500).json({
-            error: `Error al enviar email con Gmail SMTP: ${errorMessage}`,
-        });
+        return apiFailure(res, err, 'No se pudo enviar el resumen por correo. Revisá la conexión de Gmail del servidor.');
     }
 }

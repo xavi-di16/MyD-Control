@@ -1,0 +1,71 @@
+import { ApiError, apiBody, apiFailure, businessSession, firebaseAdmin, type ApiRequest, type ApiResponse } from '../../server/firebaseAdmin.ts';
+import { archiveBudget, archiveReport, budgetCollection, reportCollection, validDocumentId } from '../../server/documentArchive.ts';
+import { driveAccount, driveScope, driveStorage } from '../../server/googleDrive.ts';
+import { createGoogleConsent, finishGoogleConsent, googleAccessToken, googleConfig, type GoogleSettings } from '../../server/googleOAuth.ts';
+
+const states = 'driveOAuth';
+
+export default async function handler(req: ApiRequest, res: ApiResponse) {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const firebase = firebaseAdmin();
+        const { db } = firebase;
+        if (req.method === 'GET') {
+            const config = googleConfig('Drive');
+            const params = new URL(req.url ?? '/', config.redirectUri).searchParams;
+            if (!params.has('state')) return res.status(400).json({ error: 'Falta la autorización de Google Drive.' });
+            let redirect = new URL('/documents', config.redirectUri);
+            try {
+                const { uid, accessToken, settings, returnTo } = await finishGoogleConsent(db, config, states, params.get('state') ?? '', params.get('code') ?? '');
+                redirect = new URL(returnTo || '/documents', config.redirectUri);
+                const account = await driveAccount(accessToken);
+                await db.collection('driveConnections').doc(uid).set({ ...settings, ...account });
+                redirect.searchParams.set('drive', 'connected');
+            } catch {
+                redirect.searchParams.set('drive', 'error');
+            }
+            res.setHeader('Location', redirect.href);
+            return res.status(303).end();
+        }
+        if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido.' });
+
+        const { uid } = await businessSession(req, firebase);
+        const body = apiBody(req);
+        const { action } = body;
+        if (action === 'budget') {
+            const snapshot = await budgetCollection(db, uid).doc(validDocumentId(body.workId)).get();
+            return res.status(200).json({ document: snapshot.data() ?? null });
+        }
+        if (action === 'budgets') {
+            const snapshot = await budgetCollection(db, uid).get();
+            return res.status(200).json({ budgets: snapshot.docs.map((entry) => entry.data().record) });
+        }
+        if (action === 'history') {
+            const snapshot = await reportCollection(db, uid).orderBy('createdAt', 'desc').get();
+            return res.status(200).json({ history: snapshot.docs.map((report) => report.data()) });
+        }
+
+        const config = googleConfig('Drive');
+        const connection = db.collection('driveConnections').doc(uid);
+        if (action === 'connect') {
+            const path = typeof body.returnTo === 'string' ? body.returnTo : '';
+            const returnTo = /^\/(?:documents(?:\/budget(?:\?work=[\w-]{1,128})?)?|reports(?:\/document)?)$/.test(path) ? path : '/documents';
+            const url = await createGoogleConsent(db, uid, config, states, driveScope, returnTo);
+            return res.status(200).json({ url });
+        }
+        if (action === 'disconnect') {
+            await connection.delete();
+            return res.status(200).json({ connected: false });
+        }
+        const saved = (await connection.get()).data() as (GoogleSettings & { accountId: string; accountEmail: string }) | undefined;
+        if (action === 'state') return res.status(200).json({ connected: !!saved, accountEmail: saved?.accountEmail ?? '' });
+        if (action !== 'save-budget' && action !== 'save-report') return res.status(400).json({ error: 'Acción inválida.' });
+        if (!saved) throw new ApiError('Conectá Google Drive para guardar el PDF.', 409);
+        const token = await googleAccessToken(config, saved);
+        const drive = driveStorage(db, uid, token, saved.accountId);
+        if (action === 'save-budget') return res.status(200).json({ budget: await archiveBudget(db, uid, drive, body) });
+        return res.status(200).json({ report: await archiveReport(db, uid, drive, body) });
+    } catch (error) {
+        return apiFailure(res, error, 'No se pudo completar el guardado o la consulta de documentos. Volvé a intentar.');
+    }
+}

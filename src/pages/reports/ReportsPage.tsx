@@ -11,6 +11,10 @@ import { subscribeToUserTasks } from '../../services/firestore/tasksService';
 import { subscribeToJournals } from '../../services/firestore/attendanceService';
 import { journalLabor, money, todayInArgentina } from '../../utils/attendance';
 import { sendTasksSummaryEmail } from '../../services/email/emailService';
+import { companySummary, summaryPeriodLabel, summaryReportText } from '../../utils/companySummary';
+import { driveAction } from '../../services/drive/driveService';
+import type { ArchivedReport } from '../../services/drive/archiveTypes';
+import { DriveConnection } from '../documents/DriveConnection';
 
 export const ReportsPage: React.FC = () => {
     const { user } = useAuth();
@@ -27,6 +31,8 @@ export const ReportsPage: React.FC = () => {
         null
     );
     const [sendingEmail, setSendingEmail] = useState(false);
+    const [history, setHistory] = useState<ArchivedReport[]>();
+    const [historyError, setHistoryError] = useState('');
 
     useEffect(() => {
         if (!user) return;
@@ -44,17 +50,22 @@ export const ReportsPage: React.FC = () => {
         };
     }, [user]);
 
-    const periodMovements = movements.filter(
-        (m) => m.date >= startDate && m.date <= endDate
-    );
+    useEffect(() => {
+        if (!user) return;
+        const request = new AbortController();
+        void driveAction(user, 'history', {}, request.signal).then(({ history }) => {
+            if (!request.signal.aborted) setHistory(history ?? []);
+        }).catch((error: Error) => {
+            if (!request.signal.aborted) setHistoryError(error.message);
+        });
+        return () => request.abort();
+    }, [user]);
 
-    const income = periodMovements
-        .filter((m) => m.type === 'income')
-        .reduce((acc, m) => acc + m.amount, 0);
-
-    const mydExpense = periodMovements
-        .filter((m) => m.type === 'expense')
-        .reduce((acc, m) => acc + m.amount, 0);
+    const period = { start: startDate, end: endDate };
+    const validPeriod = !!startDate && !!endDate && startDate <= endDate;
+    const summary = companySummary(movements, tasks, period);
+    const periodMovements = movements.filter(({ date }) => date >= startDate && date <= endDate);
+    const { income, expenses: mydExpense, net: netBalance } = summary;
 
     const totalPayrollPending = payrolls.reduce(
         (acc, p) => acc + (p.isOwner ? 0 : Math.max(0, p.totalLiquidated - p.paidAmount)),
@@ -69,23 +80,6 @@ export const ReportsPage: React.FC = () => {
         0
     );
 
-    const netBalance = income - mydExpense;
-
-    const reportText = [
-        'CIERRE SEMANAL',
-        `Período: ${startDate} al ${endDate}`,
-        observations.trim(),
-    ].filter(Boolean).join('\n\n');
-
-    const internalSummary = [
-        'RESUMEN INTERNO DEL PERÍODO',
-        `Ingresos: ${money(income)}`,
-        `Egresos MYD: ${money(mydExpense)}`,
-        `Saldo neto: ${money(netBalance)}`,
-        `Jornales pendientes: ${money(totalPayrollPending)} · Cobranzas pendientes: ${money(totalPendingCollections)}`,
-        `Costo de asistencia: empleados ${money(employeeLabor)} / propietario ${money(ownerLabor)}`,
-    ].join('\n');
-
     const handleSendTasksEmail = async () => {
         if (!user?.email) {
             setEmailFeedback({
@@ -94,21 +88,11 @@ export const ReportsPage: React.FC = () => {
             });
             return;
         }
-        if (tasks.length === 0) {
-            setEmailFeedback({
-                type: 'error',
-                text: 'No hay tareas cargadas para generar el resumen por correo.',
-            });
-            return;
-        }
+        if (!validPeriod) return;
         setSendingEmail(true);
         setEmailFeedback(null);
         try {
-            const res = await sendTasksSummaryEmail(
-                user.email,
-                user.displayName || user.email,
-                tasks
-            );
+            const res = await sendTasksSummaryEmail(user, period);
             setEmailFeedback({ type: 'success', text: res.message });
         } catch (err) {
             setEmailFeedback({
@@ -134,23 +118,40 @@ export const ReportsPage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap gap-2.5">
-                    <Link
+                    {validPeriod && <Link
                         to="/reports/document"
-                        state={{ reportText, internalSummary }}
-                        className="px-4 py-2.5 bg-[#F5C518] hover:bg-[#E0AD00] text-[#171717] font-bold rounded-lg text-xs transition shadow-2xs cursor-pointer"
+                        state={{ reportText: summaryReportText(summary, observations), period, observations }}
+                        className="px-4 py-2.5 bg-[#F5C518] hover:bg-[#E0AD00] text-[#171717] font-bold rounded-lg text-xs"
                     >
                         Preparar cierre de empresa PDF
-                    </Link>
+                    </Link>}
                     <button
                         type="button"
                         onClick={handleSendTasksEmail}
-                        disabled={sendingEmail || tasks.length === 0}
+                        disabled={sendingEmail || !validPeriod || !user?.email}
                         className="px-4 py-2.5 bg-[#171717] hover:bg-[#252525] disabled:opacity-50 text-white font-semibold rounded-lg text-xs transition cursor-pointer"
                     >
                         {sendingEmail ? 'Enviando...' : 'Enviar Resumen por Email'}
                     </button>
                 </div>
             </div>
+
+            {user && <DriveConnection user={user} returnTo="/reports" />}
+            <section className="rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6" aria-labelledby="report-history-heading">
+                <h2 id="report-history-heading" className="text-lg font-bold">Historial de avances</h2>
+                {historyError && <p role="alert" className="mt-2 text-sm text-red-700">{historyError}</p>}
+                {!history && !historyError && <p className="mt-2 text-sm text-[#525866]">Cargando el historial…</p>}
+                {history?.length === 0 && <p className="mt-2 text-sm text-[#525866]">Los cierres guardados en Drive aparecen acá.</p>}
+                {!!history?.length && <ul className="mt-2 divide-y divide-[#E5E7EB]">
+                    {history.map((report) => <li key={report.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <div className="text-sm">
+                            <p className="font-semibold">{summaryPeriodLabel(report.period)}</p>
+                            <p className="text-[#525866]">{report.completed} completadas · {report.pending} pendientes · Balance {money(report.balance)}</p>
+                        </div>
+                        <a href={report.url} target="_blank" rel="noreferrer" className="rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm font-semibold">Abrir PDF</a>
+                    </li>)}
+                </ul>}
+            </section>
 
             {emailFeedback && (
                 <div
@@ -259,7 +260,7 @@ export const ReportsPage: React.FC = () => {
                     <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">
                         <p className="text-xs font-semibold text-[#717784]">Cumplimiento de Tareas</p>
                         <p className="text-xl font-extrabold font-mono-num text-[#171717] mt-1">
-                            {tasks.filter((t) => t.status === 'completed').length} / {tasks.length} completadas
+                            {summary.completed.length} / {summary.completed.length + summary.pending.length} completadas
                         </p>
                     </div>
                     <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">

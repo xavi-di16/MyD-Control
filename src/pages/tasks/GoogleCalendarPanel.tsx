@@ -10,6 +10,7 @@ export const GoogleCalendarPanel = ({ user, tasks, loading }: { user: User; task
     const [message, setMessage] = useState(params.get('calendar') === 'error' ? 'No se pudo conectar Google Calendar.' : '');
     const [busy, setBusy] = useState(false);
     const [refresh, setRefresh] = useState(0);
+    const [recheck, setRecheck] = useState(0);
     const revision = JSON.stringify(tasks.filter((task) => task.status !== 'completed' && task.dueDate)
         .map((task) => [task.id, task.dueDate, task.title, task.description]));
 
@@ -24,7 +25,7 @@ export const GoogleCalendarPanel = ({ user, tasks, loading }: { user: User; task
             }
         });
         return () => controller.abort();
-    }, [user]);
+    }, [user, recheck]);
 
     useEffect(() => {
         if (connection !== 'connected' || loading) return;
@@ -40,7 +41,8 @@ export const GoogleCalendarPanel = ({ user, tasks, loading }: { user: User; task
                     return;
                 }
                 if (state === 'disconnected') setConnection('disconnected');
-                setMessage(state === 'busy' ? 'Hay otra sincronización en curso. Podés volver a intentar.' : 'Calendario actualizado.');
+                setMessage(state === 'busy' ? 'Hay otra sincronización en curso. Podés volver a intentar.'
+                    : state === 'disconnected' ? 'Conectá tu cuenta para volver a sincronizar el calendario.' : 'Calendario actualizado.');
             } catch (error) {
                 if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'No se pudo sincronizar el calendario.');
             } finally {
@@ -84,6 +86,8 @@ export const GoogleCalendarPanel = ({ user, tasks, loading }: { user: User; task
                 {message && <p role="status" className="mt-1 text-sm">{message}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
+                {connection === 'unavailable' && <button type="button" className="min-h-11 rounded-lg border border-[#E5E7EB] px-3 text-sm font-bold"
+                    onClick={() => { setMessage(''); setConnection('checking'); setRecheck((value) => value + 1); }}>Reintentar conexión</button>}
                 {connection === 'checking' && <span className="text-sm">Verificando conexión…</span>}
                 {connection === 'connected' && <button type="button" disabled={busy} onClick={() => setRefresh((value) => value + 1)}
                     className="min-h-11 rounded-lg bg-[#171717] px-3 text-sm font-bold text-[#F5C518] disabled:opacity-50">

@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { sendTasksSummaryEmail } from '../email/emailService';
 import { createTask, deleteTask } from '../firestore/tasksService';
 import * as firestore from 'firebase/firestore';
-import type { Task } from '../../types';
 
 vi.mock('../firebase/firebase', () => ({
     db: {},
@@ -21,7 +20,7 @@ vi.mock('firebase/firestore', () => ({
     onSnapshot: vi.fn(),
 }));
 
-describe('External Services with Mocks (Firestore & Serverless AWS SES)', () => {
+describe('External Services with Mocks (Firestore & Serverless Gmail SMTP)', () => {
     beforeEach(() => {
         vi.restoreAllMocks();
     });
@@ -54,45 +53,39 @@ describe('External Services with Mocks (Firestore & Serverless AWS SES)', () => 
         const fetchMock = vi.fn().mockResolvedValueOnce({
             ok: true,
             json: async () => ({
-                message: 'Correo enviado con éxito mediante AWS SES',
-                messageId: 'ses-12345',
+                message: 'Correo enviado con éxito mediante Gmail SMTP',
+                messageId: 'smtp-12345',
             }),
         });
         vi.stubGlobal('fetch', fetchMock);
 
-        const tasks: Task[] = [
-            {
-                id: '1',
-                userId: 'u1',
-                title: 'Tarea de prueba',
-                description: 'Detalle',
-                status: 'completed',
-                priority: 'high',
-                createdAt: '2026-11-14',
-            },
-        ];
-
-        const res = await sendTasksSummaryEmail('admin@mydcontrol.com', 'Admin MYD', tasks);
+        const user = { getIdToken: async () => 'firebase-test-token' };
+        const period = { start: '2026-11-09', end: '2026-11-14' };
+        const res = await sendTasksSummaryEmail(user, period);
 
         expect(res.success).toBe(true);
-        expect(res.messageId).toBe('ses-12345');
+        expect(res.messageId).toBe('smtp-12345');
         expect(fetchMock).toHaveBeenCalledWith(
             '/api/reports/send-email',
-            expect.objectContaining({ method: 'POST' })
+            expect.objectContaining({
+                method: 'POST',
+                headers: expect.objectContaining({ authorization: 'Bearer firebase-test-token' }),
+                body: JSON.stringify({ period }),
+            })
         );
     });
 
-    it('sendTasksSummaryEmail maneja un error 500 del serverless (caso borde de fallo SES)', async () => {
+    it('sendTasksSummaryEmail maneja un error 500 del serverless (caso borde de fallo SMTP)', async () => {
         const fetchMock = vi.fn().mockResolvedValueOnce({
             ok: false,
             json: async () => ({
-                error: 'Error de credenciales en AWS SES',
+                error: 'Error de credenciales en Gmail SMTP',
             }),
         });
         vi.stubGlobal('fetch', fetchMock);
 
         await expect(
-            sendTasksSummaryEmail('admin@mydcontrol.com', 'Admin MYD', [])
-        ).rejects.toThrow('Error de credenciales en AWS SES');
+            sendTasksSummaryEmail({ getIdToken: async () => 'firebase-test-token' })
+        ).rejects.toThrow('Error de credenciales en Gmail SMTP');
     });
 });

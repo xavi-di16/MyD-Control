@@ -42,12 +42,12 @@ MYD_CONTROL/
 Publicá `firestore.rules` en el proyecto de Firebase que usa producción antes de activar esta versión. Las reglas permiten que una cuenta de empleado lea sus tareas personales y las asignadas a su ficha. Los empleados pueden cambiar el estado de las tareas asignadas. La información de administración queda disponible en las cuentas administradoras.
 
 - **Empleados.** En **Nómina**, abrí la ficha de la persona, elegí **Invitar** y compartí el enlace privado. El enlace habilita una ficha, vence en siete días y se puede usar una sola vez. El empleado crea su cuenta o inicia sesión y confirma la ficha al abrirlo.
-- **Documentos.** Elegí **Crear un presupuesto** o **Crear un informe**. Al vincular un trabajo, podés actualizar su importe presupuestado y registrar lo efectivamente cobrado en Caja MYD desde el editor.
-- **Cierres.** La opción **Preparar cierre de empresa PDF** carga el período y las observaciones. El resumen financiero interno se agrega a pedido. **Imprimir / Guardar PDF** abre el diálogo del navegador con la plantilla original de cada documento.
+- **Documentos.** Elegí **Crear un presupuesto** o **Crear un informe**. Al guardar un presupuesto vinculado, el PDF queda disponible desde la ficha del trabajo y se guarda en Drive como **Obra / Trabajo / Trabajo.pdf**. Los cobros se registran desde **Importes de la obra**.
+- **Cierres.** Elegí el período, agregá observaciones y guardá el PDF. **Historial de avances** conserva cada cierre y su enlace de Drive. El correo y el PDF comparten las cifras de Caja MYD y las tareas del período.
 
-### Activar los avisos en Google Calendar
+### Configurar Calendar y Drive en Vercel
 
-Habilitá Google Calendar API en Google Cloud y creá un cliente OAuth de tipo **Aplicación web**. Registrá `https://myd-control.vercel.app/api/calendar/google` como URI de redirección autorizada para producción. Si la pantalla de consentimiento está en modo de prueba, agregá la cuenta de Sergio a los usuarios de prueba.
+Habilitá **Google Calendar API** y **Google Drive API** en Google Cloud. Usá el mismo cliente OAuth de tipo **Aplicación web** y registrá ambas URI de redirección en la tabla. Si la pantalla de consentimiento está en modo de prueba, agregá la cuenta de Sergio a los usuarios de prueba. Drive solicita acceso únicamente a los archivos creados o autorizados para la aplicación.
 
 Configurá estas variables de servidor en Vercel.
 
@@ -55,10 +55,13 @@ Configurá estas variables de servidor en Vercel.
 | --- | --- |
 | `GOOGLE_CALENDAR_CLIENT_ID` | ID del cliente OAuth web |
 | `GOOGLE_CALENDAR_CLIENT_SECRET` | Secreto del cliente OAuth web |
-| `GOOGLE_CALENDAR_REDIRECT_URI` | La misma URI autorizada en Google Cloud |
+| `GOOGLE_CALENDAR_REDIRECT_URI` | `https://myd-control.vercel.app/api/calendar/google` |
+| `GOOGLE_DRIVE_REDIRECT_URI` | `https://myd-control.vercel.app/api/documents/google` |
 | `GOOGLE_CALENDAR_TOKEN_KEY` | Una clave aleatoria de 32 bytes en Base64, por ejemplo con `openssl rand -base64 32` |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | JSON de una cuenta de servicio del proyecto de producción con acceso de lectura y escritura a Firestore |
 
-El servidor usa el proyecto indicado en `VITE_FIREBASE_PROJECT_ID`. Ingresá los valores sensibles en Vercel. Conservá la misma clave de cifrado mientras existan conexiones activas.
+El servidor usa Node.js 24 y el proyecto indicado en `VITE_FIREBASE_PROJECT_ID`. Guardá las credenciales en las variables de Vercel para **Production** y volvé a desplegar. Conservá la misma clave de cifrado mientras existan conexiones activas. El resumen por correo también usa Firebase Admin y las variables `GMAIL_USER` y `GMAIL_APP_PASSWORD`.
 
 Después de desplegar, Sergio autoriza su cuenta desde **Tareas → Conectar mi Google Calendar**. Las tareas pendientes con fecha que estén sin asignar o asignadas a su ficha **Propietario** generan eventos a las 09:00 de Argentina y un aviso 30 minutos antes. Las modificaciones de las tareas se reflejan en el calendario al sincronizar. Los avisos de eventos ya sincronizados los entrega Google Calendar aun con MyD Control cerrado.
+
+Para archivar PDF, Sergio elige **Conectar Google Drive** en **Informes y Cierres** o en el presupuesto de un trabajo. Los presupuestos actualizan el mismo archivo al volver a guardarse. Los cierres se guardan como entradas separadas en la carpeta **Informes y Cierres**.

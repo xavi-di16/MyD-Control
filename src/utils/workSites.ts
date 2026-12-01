@@ -1,5 +1,5 @@
-import type { Work } from '../types';
-import { defaultMapCenter } from './coordinates';
+import type { Work } from '../types/index.ts';
+import { defaultMapCenter } from './coordinates.ts';
 
 export const normalizeLocation = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

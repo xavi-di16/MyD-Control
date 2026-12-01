@@ -16,7 +16,7 @@ export interface PrintDraft {
     payment: string;
 }
 
-export const renderLegacyDocument = (document: Document, draft: PrintDraft, kind: 'budget' | 'report') => {
+export const renderLegacyDocument = (document: Document, draft: PrintDraft, kind: 'budget' | 'report', company = false) => {
     const text = (id: string, value: string) => {
         const element = document.getElementById(id);
         if (element) element.innerText = value;
@@ -42,6 +42,10 @@ export const renderLegacyDocument = (document: Document, draft: PrintDraft, kind
     text('outDate', draft.date.split('-').reverse().join('/'));
 
     if (kind === 'report') {
+        if (company) {
+            const heading = document.getElementById('outNum')?.previousElementSibling;
+            if (heading) heading.textContent = 'CIERRE DE EMPRESA N°';
+        }
         text('outReportText', draft.description || 'El texto del informe técnico aparecerá aquí...');
         return;
     }

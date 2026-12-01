@@ -7,6 +7,10 @@ import type { BudgetItem, Work } from '../../types';
 import { money, todayInArgentina } from '../../utils/attendance';
 import { parseBudgetPrice } from '../../utils/budgetPrice';
 import { groupWorkSites } from '../../utils/workSites';
+import { summaryPeriodLabel, type ReportingPeriod } from '../../utils/companySummary';
+import type { ArchivedBudget } from '../../services/drive/archiveTypes';
+import { driveAction } from '../../services/drive/driveService';
+import { DriveConnection } from './DriveConnection';
 import { renderLegacyDocument, type PrintDraft, type PrintSection } from './legacyPrintDocument';
 
 const input = 'w-full min-w-0 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-base';
@@ -26,34 +30,77 @@ const applyWork = (draft: PrintDraft, work: Work, budget: boolean): PrintDraft =
 
 export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 'report'; reportContext?: 'budget' | 'company' }) => {
     const { user } = useAuth();
-    const { state } = useLocation();
+    const { state: routeState } = useLocation();
     const [params] = useSearchParams();
     const budget = kind === 'budget';
     const technical = reportContext === 'budget';
     const company = reportContext === 'company';
+    const storageKey = 'myd-drive-draft/' + user?.uid + '/' + (budget ? 'budget' : 'company');
+    const [restored] = useState(() => {
+        try {
+            return params.has('drive') && window.sessionStorage.getItem(storageKey)
+                ? JSON.parse(window.sessionStorage.getItem(storageKey)!) as { draft: PrintDraft; state?: typeof routeState; reportId?: string }
+                : undefined;
+        } catch {
+            return undefined;
+        }
+    });
+    const state = routeState ?? restored?.state;
+    const period: ReportingPeriod | undefined = state?.period;
+    const [reportId] = useState(() => restored?.reportId || (company ? crypto.randomUUID() : ''));
     const preferredWork: string = params.get('work') ?? state?.workId ?? '';
+    const editSavedBudget = state?.editSavedBudget === true;
     const [works, setWorks] = useState<Work[]>([]);
     const [items, setItems] = useState<BudgetItem[]>([]);
     const [workId, setWorkId] = useState(preferredWork);
     const [error, setError] = useState('');
     const [ready, setReady] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [archiving, setArchiving] = useState(false);
+    const [archiveError, setArchiveError] = useState('');
+    const [archiveUrl, setArchiveUrl] = useState('');
+    const [storedBudget, setStoredBudget] = useState<{ record: ArchivedBudget; draft: PrintDraft } | null>();
+    const archiveBusy = useRef(false);
     const [financeError, setFinanceError] = useState('');
     const [notice, setNotice] = useState('');
     const [received, setReceived] = useState('');
     const operation = useRef<{ id: string; createdAt: string }>(null);
     const busy = useRef(false);
     const frame = useRef<HTMLIFrameElement>(null);
-    const prefilled = useRef(!!state?.budgetDraft || !!state?.client);
+    const prefilled = useRef(!!restored?.draft || !!state?.budgetDraft || !!state?.client);
     const [draft, setDraft] = useState<PrintDraft>(() => {
+        if (restored?.draft) return restored.draft;
         if (budget && state?.budgetDraft) return state.budgetDraft as PrintDraft;
         const date = todayInArgentina();
         return {
-            number: '#001-' + date.slice(0, 4), date, client: state?.client ?? '', detail: state?.detail ?? '',
+            number: company && period ? period.end.replaceAll('-', '') + '-' + reportId.slice(0, 6).toUpperCase() : '#001-' + date.slice(0, 4),
+            date: company && period ? period.end : date,
+            client: company ? 'M&D Construcciones' : state?.client ?? '',
+            detail: company && period ? summaryPeriodLabel(period) : state?.detail ?? '',
             description: state?.reportText ?? '', sections: [], notes: '',
             price: '$ 0.00', deadline: 'A coordinar según disponibilidad', payment: '',
         };
     });
+
+    useEffect(() => {
+        if (restored) window.sessionStorage.removeItem(storageKey);
+    }, [restored, storageKey]);
+
+    useEffect(() => {
+        if (!user || !budget || !workId) return;
+        const request = new AbortController();
+        void driveAction(user, 'budget', { workId }, request.signal).then(({ document }) => {
+            if (request.signal.aborted) return;
+            setStoredBudget(document ?? null);
+            if (document && editSavedBudget && workId === preferredWork && !restored) {
+                prefilled.current = true;
+                setDraft(document.draft);
+            }
+        }).catch(() => {
+            if (!request.signal.aborted) setStoredBudget(null);
+        });
+        return () => request.abort();
+    }, [user, budget, workId, editSavedBudget, preferredWork, restored]);
 
     useEffect(() => {
         if (!user || company) return;
@@ -74,8 +121,8 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
     }, [user, budget, company, preferredWork]);
 
     useEffect(() => {
-        if (ready && frame.current?.contentDocument) renderLegacyDocument(frame.current.contentDocument, draft, kind);
-    }, [draft, kind, ready]);
+        if (ready && frame.current?.contentDocument) renderLegacyDocument(frame.current.contentDocument, draft, kind, company);
+    }, [draft, kind, ready, company]);
 
     const selectedWork = works.find((work) => work.id === workId);
     const receivedAmount = Number(received);
@@ -87,6 +134,9 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
 
     const chooseWork = (id: string) => {
         setWorkId(id);
+        setStoredBudget(null);
+        setArchiveError('');
+        setArchiveUrl('');
         setReceived('');
         setFinanceError('');
         setNotice('');
@@ -129,6 +179,30 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
         }
     };
 
+    const savePdf = async () => {
+        if (!user || archiveBusy.current || (!company && !selectedWork) || (company && !period)) return;
+        archiveBusy.current = true;
+        setArchiving(true);
+        setArchiveError('');
+        try {
+            if (company) {
+                const { report } = await driveAction(user, 'save-report', { id: reportId, period, observations: state?.observations ?? '' });
+                if (!report) throw new Error('No pudimos confirmar el cierre guardado.');
+                setArchiveUrl(report.url);
+            } else {
+                const { budget: record } = await driveAction(user, 'save-budget', { workId, draft });
+                if (!record) throw new Error('No pudimos confirmar el presupuesto guardado.');
+                setStoredBudget({ record, draft });
+                setArchiveUrl(record.url);
+            }
+        } catch (err) {
+            setArchiveError(err instanceof Error ? err.message : 'No se pudo guardar el PDF.');
+        } finally {
+            archiveBusy.current = false;
+            setArchiving(false);
+        }
+    };
+
     const loadItems = () => {
         const selected = items.filter((item) => item.workId === workId);
         const groups = new Map<string, string[]>();
@@ -152,6 +226,9 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
 
     const template = budget ? 'presupuesto' : 'informe';
     const workQuery = workId ? '?work=' + encodeURIComponent(workId) : '';
+    const archiveMode = company || (budget && !!workId);
+    const currentBudget = storedBudget?.record.workId === workId ? storedBudget : undefined;
+    const driveReturn = company ? '/reports/document' : '/documents/budget' + workQuery;
     const returnWorkId: string | undefined = state?.returnWorkId;
     const from = technical ? '/documents/budget' + workQuery : company ? '/reports'
         : returnWorkId ? '/works/' + encodeURIComponent(returnWorkId) : '/documents';
@@ -163,7 +240,10 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
             <section className="space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6">
                 <header className="flex flex-wrap items-center justify-between gap-3">
                     <h1 className="text-2xl font-bold">{budget ? 'Presupuesto para el cliente' : company ? 'Informe de la empresa' : technical ? 'Informe técnico del presupuesto' : 'Informe técnico'}</h1>
-                    <button type="button" disabled={!ready} className="min-h-11 rounded-lg bg-[#F5C518] px-4 text-sm font-bold disabled:opacity-50"
+                    {archiveMode ? <button type="button" disabled={archiving || saving || (company ? !period || !!archiveUrl : !selectedWork || (editSavedBudget && storedBudget === undefined))}
+                        className="min-h-11 rounded-lg bg-[#F5C518] px-4 text-sm font-bold disabled:opacity-50" onClick={() => void savePdf()}>
+                        {archiving ? 'Guardando PDF…' : company ? 'Guardar cierre PDF' : 'Guardar presupuesto PDF'}
+                    </button> : <button type="button" disabled={!ready} className="min-h-11 rounded-lg bg-[#F5C518] px-4 text-sm font-bold disabled:opacity-50"
                         onClick={() => {
                             const preview = frame.current;
                             if (!preview?.contentDocument) return;
@@ -171,8 +251,23 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
                             preview.contentWindow?.print();
                         }}>
                         Imprimir / Guardar PDF
-                    </button>
+                    </button>}
                 </header>
+                {archiveMode && user && <DriveConnection user={user} returnTo={driveReturn}
+                    beforeConnect={() => window.sessionStorage.setItem(storageKey, JSON.stringify({ draft, state, reportId }))} />}
+                {company && !period && <p className="text-sm text-[#525866]">Elegí las fechas en Informes y Cierres para preparar el PDF.</p>}
+                {archiveError && <p role="alert" className="text-sm text-red-700">{archiveError}</p>}
+                {archiveUrl && <p role="status" className="text-sm text-green-800">
+                    {company ? 'Cierre guardado en Drive y agregado al historial. ' : 'Presupuesto guardado en Drive y vinculado al trabajo. '}
+                    <a href={archiveUrl} target="_blank" rel="noreferrer" className="font-bold underline">Abrir PDF</a>
+                </p>}
+                {currentBudget && !archiveUrl && <div className="flex flex-wrap items-center gap-3">
+                    <a href={currentBudget.record.url} target="_blank" rel="noreferrer" className="text-sm font-semibold underline">Abrir presupuesto guardado</a>
+                    <button type="button" className={button} disabled={archiving} onClick={() => {
+                        prefilled.current = true;
+                        setDraft(currentBudget.draft);
+                    }}>Cargar datos del presupuesto guardado</button>
+                </div>}
                 {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
                 {budget && selectedWork && <Link to={'/documents/technical-report' + workQuery}
                     state={{ budgetDraft: draft, returnWorkId, client: draft.client, detail: draft.detail, reportText: 'REFERENCIA: Presupuesto ' + draft.number }}
@@ -181,7 +276,7 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
                 </Link>}
                 {!company && <div className="flex flex-wrap items-end gap-2 border-b border-[#E5E7EB] pb-4">
                     <label className={label + ' min-w-0 flex-1'}><span id="document-work-label">Trabajo</span>
-                        <select aria-labelledby="document-work-label" className={input} value={workId} disabled={technical || saving} onChange={(event) => chooseWork(event.target.value)}>
+                        <select aria-labelledby="document-work-label" className={input} value={workId} disabled={technical || saving || archiving} onChange={(event) => chooseWork(event.target.value)}>
                             <option value="">Documento sin vincular a una obra</option>
                             {works.map((work) => <option key={work.id} value={work.id}>{[work.name, work.address].filter(Boolean).join(' · ')}</option>)}
                         </select>
@@ -196,20 +291,15 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
                         ['number', 'Número'], ['date', 'Fecha de emisión'], ['client', 'Cliente'], ['detail', 'Detalle / Dirección'],
                     ] as const).map(([key, title]) => (
                         <label key={key} className={label}>{title}
-                            <input className={input} type={key === 'date' ? 'date' : 'text'} value={draft[key]}
+                            <input className={input} type={key === 'date' ? 'date' : 'text'} value={draft[key]} readOnly={company}
                                 onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} />
                         </label>
                     ))}
                 </div>
                 <label className={label}>{budget ? 'Objeto del presupuesto' : 'Texto del informe'}
-                    <textarea className={input} rows={budget ? 3 : 12} value={draft.description}
+                    <textarea className={input} rows={budget ? 3 : 12} value={draft.description} readOnly={company}
                         onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
                 </label>
-                {company && state?.internalSummary && <button type="button" className={button}
-                    disabled={draft.description.includes(state.internalSummary)}
-                    onClick={() => setDraft({ ...draft, description: [draft.description, state.internalSummary].filter(Boolean).join('\n\n') })}>
-                    Agregar resumen financiero interno
-                </button>}
                 {budget && <>
                     <h2 className="font-bold">Alcance de los trabajos</h2>
                     {draft.sections.map((section, index) => (
@@ -226,7 +316,7 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
                     <label className={label}>Aclaraciones técnicas<textarea className={input} rows={3} value={draft.notes}
                         onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></label>
                     <div className="grid gap-3 sm:grid-cols-2">
-                        <label className={label}>Precio total<input className={input} value={draft.price} inputMode="decimal" disabled={saving}
+                        <label className={label}>Precio total<input className={input} value={draft.price} inputMode="decimal" disabled={saving || archiving}
                             onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
                         <label className={label}>Plazo estimado<input className={input} value={draft.deadline}
                             onChange={(event) => setDraft({ ...draft, deadline: event.target.value })} /></label>
@@ -259,7 +349,7 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
                         {financeError && <p role="alert" className="text-sm text-red-700">{financeError}</p>}
                         {notice && <p role="status" className="text-sm text-green-800">{notice}</p>}
                         <div className="flex flex-wrap items-center gap-3">
-                            <button className={button + ' disabled:opacity-50'} disabled={saving || (!budget && receivedAmount <= 0)}>
+                            <button className={button + ' disabled:opacity-50'} disabled={saving || archiving || (!budget && receivedAmount <= 0)}>
                                 {saving ? 'Guardando…' : budget ? 'Guardar en la obra' : 'Guardar cobro'}
                             </button>
                             <Link to={'/works/' + encodeURIComponent(selectedWork.id) + '#cobros'} className="text-sm font-semibold hover:underline">Ver cobros de la obra</Link>

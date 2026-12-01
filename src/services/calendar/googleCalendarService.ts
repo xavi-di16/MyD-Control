@@ -7,7 +7,7 @@ export const calendarAction = async (user: User, action: 'state' | 'connect' | '
         body: JSON.stringify({ action }),
         signal,
     });
-    const result = await response.json().catch(() => ({})) as { error?: string; url?: string; state?: string };
-    if (!response.ok) throw new Error(result.error || 'Google Calendar todavía no está disponible en este entorno.');
+    const result = await response.json().catch(() => null) as { error?: string; url?: string; state?: string } | null;
+    if (!response.ok || !result) throw new Error(result?.error || 'La función de Google Calendar devolvió una respuesta inesperada (' + response.status + '). Volvé a verificar la conexión.');
     return result;
 };

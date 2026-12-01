@@ -63,11 +63,7 @@ export const TasksPage: React.FC = () => {
         setSendingEmail(true);
         setEmailFeedback(null);
         try {
-            const response = await sendTasksSummaryEmail(
-                user.email,
-                user.displayName || user.email,
-                tasks
-            );
+            const response = await sendTasksSummaryEmail(user);
             setEmailFeedback({ type: 'success', text: response.message });
         } catch (err) {
             setEmailFeedback({
@@ -114,7 +110,7 @@ export const TasksPage: React.FC = () => {
                 <button
                     type="button"
                     onClick={handleSendSummary}
-                    disabled={sendingEmail || tasks.length === 0}
+                    disabled={sendingEmail || !user?.email}
                     className="px-4 py-2.5 bg-[#171717] hover:bg-[#252525] disabled:opacity-50 text-[#F5C518] font-bold rounded-lg text-xs transition cursor-pointer shrink-0"
                 >
                     {sendingEmail ? 'Enviando resumen...' : 'Enviar Resumen por Email'}
