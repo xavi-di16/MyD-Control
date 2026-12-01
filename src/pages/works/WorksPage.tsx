@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import type { BudgetItem, WeeklyJournal, Work, WorkStatus } from '../../types';
 import { subscribeToJournals } from '../../services/firestore/attendanceService';
 import { subscribeToBudgets } from '../../services/firestore/financeService';
-import { createWork, deleteWork, subscribeToWorks, updateWork } from '../../services/firestore/worksService';
+import { createWork, deleteWork, groupExistingWorks, subscribeToWorks, updateSiteLocation, updateWork } from '../../services/firestore/worksService';
 import { displayDate, journalLabor, money, workCosts } from '../../utils/attendance';
 import { calculateWorkMetrics } from '../../utils/calculations';
 import { mapPosition } from '../../utils/coordinates';
 import { WorkForm } from './WorkForm';
+import { WorkPayments } from './WorkPayments';
+import { groupWorkSites } from '../../utils/workSites';
 import { WorkLaborCosts } from './WorkLaborCosts';
 import { WorksMap, type WorkMarker } from './WorksMap';
 import { workStatuses, workStatusOptions } from './workStatus';
@@ -61,12 +63,13 @@ const WorksOverview = ({ userId }: { userId: string }) => {
     const [query, setQuery] = useState('');
     const navigate = useNavigate();
     const openWork = useCallback((id: string) => navigate(pathForWork(id)), [navigate]);
-    const markers = useMemo(() => markersFromWorks(works ?? []), [works]);
+    const groups = useMemo(() => groupWorkSites(works ?? []), [works]);
+    const markers = useMemo(() => markersFromWorks(groups.map(({ site, status }) => ({ ...site, status }))), [groups]);
     const search = query.trim().toLocaleLowerCase('es');
-    const filteredWorks = (works ?? []).filter((work) => (
+    const filteredWorks = groups.filter(({ jobs }) => jobs.some((work) => (
         (filter === 'all' || work.status === filter)
         && [work.name, work.client, work.address, work.locality].some((value) => value?.toLocaleLowerCase('es').includes(search))
-    ));
+    )));
 
     return (
         <div className="space-y-6">
@@ -78,7 +81,7 @@ const WorksOverview = ({ userId }: { userId: string }) => {
             <section className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white" aria-labelledby="works-map-heading">
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-[#171717] px-4 py-3 text-white sm:px-6">
                     <h2 id="works-map-heading" className="text-base font-bold">Mapa de todas las obras</h2>
-                    {works && <p className="text-sm text-[#F5C518]">{markers.length} de {works.length} ubicadas</p>}
+                    {works && <p className="text-sm text-[#F5C518]">{markers.length} de {groups.length} ubicadas</p>}
                 </div>
                 <WorksMap label="Mapa general de obras" className="h-[56vh] min-h-80 max-h-[42rem]" markers={markers} onOpenWork={openWork} />
                 <div className="flex flex-wrap gap-2 px-4 py-3 sm:px-6" aria-label="Estados de las obras">
@@ -103,19 +106,20 @@ const WorksOverview = ({ userId }: { userId: string }) => {
                     <p className={card + ' text-sm text-[#525866]'}>{works.length ? 'Ninguna obra coincide con la búsqueda.' : 'Todavía no hay obras cargadas.'}</p>
                 )}
                 <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {filteredWorks.map((work) => {
-                        const metrics = calculateWorkMetrics(work);
+                    {filteredWorks.map(({ site: work, jobs, totals, status }) => {
+                        const metrics = calculateWorkMetrics(totals);
                         return (
                             <li key={work.id} className="min-w-0">
                                 <Link to={pathForWork(work.id)} className={card + ' block h-full transition hover:border-[#C49607] focus-visible:outline-2 focus-visible:outline-[#A47D00]'}>
                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                         <h3 className="min-w-0 break-words text-base font-bold">{work.name}</h3>
-                                        <StatusBadge status={work.status} />
+                                        <StatusBadge status={status} />
                                     </div>
                                     {(work.address || work.locality) && <p className="mt-2 break-words text-sm text-[#525866]">{[work.address, work.locality].filter(Boolean).join(' · ')}</p>}
+                                    {jobs.length > 1 && <p className="mt-1 text-sm font-semibold">{jobs.length} trabajos</p>}
                                     {work.client && <p className="mt-1 break-words text-sm text-[#525866]">{work.client}</p>}
                                     <dl className="mt-4 grid grid-cols-2 gap-2 border-t border-[#E5E7EB] pt-3 text-sm">
-                                        <div><dt className="text-[#525866]">Presupuesto</dt><dd className="font-bold">{money(work.agreedBudget)}</dd></div>
+                                        <div><dt className="text-[#525866]">Presupuesto</dt><dd className="font-bold">{money(totals.agreedBudget)}</dd></div>
                                         <div><dt className="text-[#525866]">Por cobrar</dt><dd className="font-bold">{money(metrics.pendingCollection)}</dd></div>
                                     </dl>
                                 </Link>
@@ -152,100 +156,162 @@ export const WorkDetailPage = () => {
 
 const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
     const navigate = useNavigate();
+    const { hash } = useLocation();
     const { works, error } = useWorks(userId);
-    const work = works?.find((item) => item.id === workId);
-    const [editing, setEditing] = useState(false);
-    const [busy, setBusy] = useState(false);
+    const groups = useMemo(() => groupWorkSites(works ?? []), [works]);
+    const group = groups.find(({ jobs }) => jobs.some((job) => job.id === workId));
+    const site = group?.site;
+    const siteId = site?.id;
+    const [mode, setMode] = useState<'add' | 'location' | Work>();
     const [actionError, setActionError] = useState('');
     const [costError, setCostError] = useState('');
     const [journals, setJournals] = useState<WeeklyJournal[]>();
     const [items, setItems] = useState<BudgetItem[]>();
-    const markers = useMemo(() => markersFromWorks(work ? [work] : []), [work]);
+    const [grouping, setGrouping] = useState(false);
+    const markers = markersFromWorks(group ? [{ ...group.site, status: group.status }] : []);
 
+    useEffect(() => { window.scrollTo(0, 0); }, []);
     useEffect(() => {
-        window.scrollTo(0, 0);
-    }, []);
-
+        if (siteId && hash === '#cobros') document.getElementById('cobros')?.scrollIntoView();
+    }, [siteId, hash]);
     useEffect(() => {
         const reportError = (err: Error) => setCostError(err.message);
         const unsubscribeJournals = subscribeToJournals(userId, setJournals, reportError);
-        const unsubscribeBudgets = subscribeToBudgets(userId, setItems, reportError);
-        return () => {
-            unsubscribeJournals();
-            unsubscribeBudgets();
-        };
+        const unsubscribeCosts = subscribeToBudgets(userId, setItems, reportError);
+        return () => { unsubscribeJournals(); unsubscribeCosts(); };
     }, [userId]);
 
-    const remove = async () => {
-        if (busy || !work || !window.confirm('¿Eliminar esta obra?')) return;
-        setBusy(true);
-        setActionError('');
+    const remove = async (job: Work) => {
+        if (job.collectedAmount !== (job.legacyCollectedAmount ?? 0)) {
+            setActionError('Revisá los cobros vinculados antes de eliminar este trabajo.');
+            return;
+        }
+        if (!window.confirm('¿Eliminar el trabajo ' + job.name + '?')) return;
         try {
-            await deleteWork(work.id);
-            navigate('/works', { replace: true });
+            const remainingJobs = group?.jobs.filter((item) => item.id !== job.id) ?? [];
+            await deleteWork(job.id, remainingJobs, site);
+            setMode(undefined);
+            navigate(remainingJobs.length ? pathForWork(remainingJobs[0].id) : '/works', { replace: true });
         } catch (err) {
-            setActionError(err instanceof Error ? err.message : 'No se pudo eliminar la obra.');
-        } finally {
-            setBusy(false);
+            setActionError(err instanceof Error ? err.message : 'No se pudo eliminar el trabajo.');
         }
     };
 
-    const metrics = work && calculateWorkMetrics(work);
-    const labor = journalLabor(journals ?? []).filter((day) => day.workId === workId);
-    const costs = workCosts((items ?? []).filter((item) => item.workId === workId), labor);
+    const ids = new Set(group?.jobs.map((job) => job.id));
+    const labor = journalLabor(journals ?? []).filter((day) => ids.has(day.workId));
+    const costs = workCosts((items ?? []).filter((item) => ids.has(item.workId)), labor);
+    const metrics = group && calculateWorkMetrics(group.totals);
 
     return (
         <div className="space-y-4">
             <Link to="/works" className="inline-flex min-h-11 items-center text-sm font-semibold hover:underline">← Volver a todas las obras</Link>
             <WorkError error={error || actionError} />
             {!works && !error && <p role="status" className="text-sm text-[#525866]">Cargando obra…</p>}
-            {works && !work && <p className={card}>No encontramos esa obra.</p>}
-            {work && metrics && (
+            {works && !group && <p className={card}>No encontramos esa obra.</p>}
+            {group && site && metrics && (
                 <>
-                    <header className={card + ' flex flex-wrap items-start justify-between gap-3'}>
-                        <div className="min-w-0 space-y-2">
-                            <h1 className="break-words text-2xl font-bold tracking-tight">{work.name}</h1>
-                            <StatusBadge status={work.status} />
+                    <header className={card + ' space-y-3'}>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-2">
+                                <h1 className="break-words text-2xl font-bold tracking-tight">{site.name}</h1>
+                                <StatusBadge status={group.status} />
+                                <p className="break-words text-sm text-[#525866]">{[site.address, site.locality].filter(Boolean).join(' · ')}</p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                <button type="button" onClick={() => setMode('location')} className={secondary}>Editar ubicación</button>
+                                <button type="button" onClick={() => setMode('add')} className={primary}>+ Agregar trabajo</button>
+                            </div>
                         </div>
-                        {!editing && <button type="button" onClick={() => setEditing(true)} className={primary}>Editar obra</button>}
+                        <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+                            {([
+                                ['Total presupuestado', group.totals.agreedBudget],
+                                ['Importe cobrado', group.totals.collectedAmount],
+                                ['Saldo por cobrar', metrics.pendingCollection],
+                            ] as const).map(([label, value]) => (
+                                <div className="rounded-lg bg-[#F5F6F8] p-3" key={label}><dt className="text-[#525866]">{label}</dt><dd className="font-bold">{money(value)}</dd></div>
+                            ))}
+                        </dl>
                     </header>
-                    {editing ? <WorkForm work={work} onCancel={() => setEditing(false)} onSave={async (data) => {
-                        await updateWork(work.id, data);
-                        setEditing(false);
-                    }} /> : (
-                        <>
-                            <section className={card + ' space-y-4'} aria-label="Datos de la obra">
-                                <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                                    {([
-                                        ['Cliente', work.client || '—'],
-                                        ['Ubicación', [work.address, work.locality].filter(Boolean).join(' · ') || '—'],
-                                        ['Fecha de inicio', displayDate(work.startDate)],
-                                        ['Finalización estimada', work.estimatedEndDate ? displayDate(work.estimatedEndDate) : '—'],
-                                        ['Presupuesto acordado', money(work.agreedBudget)],
-                                        ['Importe cobrado', money(work.collectedAmount)],
-                                        ['Saldo por cobrar', money(metrics.pendingCollection)],
-                                        ['Costos estimados', money(work.estimatedCosts)],
-                                        ['Margen estimado', money(metrics.estimatedProfit) + ' (' + metrics.profitMarginPercent + '%)'],
-                                    ] as const).map(([label, value]) => (
-                                        <div key={label}><dt className="text-[#525866]">{label}</dt><dd className="break-words font-bold">{value}</dd></div>
-                                    ))}
-                                </dl>
-                                {work.description && <p className="whitespace-pre-wrap break-words border-t border-[#E5E7EB] pt-3 text-sm">{work.description}</p>}
-                            </section>
-                            {markers.length ? (
-                                <section className="overflow-hidden rounded-xl border border-[#E5E7EB]">
-                                    <WorksMap label={'Mapa de ' + work.name} className="h-80 sm:h-96" markers={markers} />
-                                </section>
-                            ) : <p className={card + ' text-sm text-[#525866]'}>La obra todavía no tiene una ubicación marcada.</p>}
-                            <WorkError error={costError} />
-                            {!!journals && !!items && <div className={card}>
-                                <WorkLaborCosts labor={labor} agreedBudget={work.agreedBudget} totalRecordedCost={costs.get(workId) ?? 0} />
-                            </div>}
-                            <button type="button" disabled={busy} onClick={() => void remove()} className={secondary + ' text-red-700'}>
-                                Eliminar obra
-                            </button>
-                        </>
-                    )}
+                    {mode === 'location' && <WorkForm key="location" work={site} locationOnly onCancel={() => setMode(undefined)} onSave={async (data) => {
+                        const { address, locality, latitude, longitude, locationApproximate } = data;
+                        await updateSiteLocation(site.id, group.jobs.map((job) => job.id),
+                            { address, locality: locality ?? '', latitude, longitude, locationApproximate: locationApproximate ?? false });
+                        setMode(undefined);
+                    }} />}
+                    {mode === 'add' && (!mapPosition(site.latitude, site.longitude)
+                        ? <p className={card}>Marcá la ubicación de la obra para agregar un trabajo.</p>
+                        : <WorkForm key="new-job" site={site} onCancel={() => setMode(undefined)} onSave={async (data) => {
+                            await createWork({ userId, ...data, siteId: site.id }, group.jobs.map((job) => job.id));
+                            setMode(undefined);
+                        }} />)}
+                    <section className={card + ' space-y-3'} aria-labelledby="site-jobs">
+                        <h2 id="site-jobs" className="text-lg font-bold">Trabajos de la obra</h2>
+                        {group.jobs.map((job) => (
+                            <article key={job.id} className="space-y-2 rounded-lg border border-[#E5E7EB] p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="font-bold">{job.name}</h3><StatusBadge status={job.status} />
+                                </div>
+                                <p className="text-sm text-[#525866]">{[
+                                    job.client, job.startDate && 'Inicio ' + displayDate(job.startDate),
+                                    job.estimatedEndDate && 'Finalización estimada ' + displayDate(job.estimatedEndDate),
+                                    'Presupuesto ' + money(job.agreedBudget),
+                                ].filter(Boolean).join(' · ')}</p>
+                                {job.description && <p className="whitespace-pre-wrap text-sm">{job.description}</p>}
+                                {typeof mode === 'object' && mode.id === job.id
+                                    ? <WorkForm key={job.id} site={site} work={mode} onCancel={() => setMode(undefined)} onSave={async (data) => {
+                                        const { address: _address, locality: _locality, latitude: _latitude, longitude: _longitude,
+                                            locationApproximate: _locationApproximate, ...jobFields } = data;
+                                        await updateWork(job.id, jobFields);
+                                        setMode(undefined);
+                                    }} />
+                                    : <div className="flex flex-wrap gap-2">
+                                        <Link to={'/budgets/document?work=' + encodeURIComponent(job.id)} className={primary}>Presupuesto PDF</Link>
+                                        <button type="button" onClick={() => setMode(job)} className={secondary}>Editar trabajo</button>
+                                        <button type="button" onClick={() => void remove(job)} className={secondary + ' text-red-700'}>Eliminar trabajo</button>
+                                    </div>}
+                            </article>
+                        ))}
+                        {groups.length > 1 && <details className="border-t border-[#E5E7EB] pt-2">
+                            <summary className="cursor-pointer text-sm font-semibold">Agrupar trabajos de otra ficha</summary>
+                            <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={async (event) => {
+                                event.preventDefault();
+                                const selected = new FormData(event.currentTarget).get('otherSite');
+                                const other = groups.find((item) => item.site.id === selected && item.site.id !== site.id);
+                                if (!other || grouping || !window.confirm('¿Agrupar estos trabajos en ' + site.name + '?')) return;
+                                setGrouping(true);
+                                setActionError('');
+                                try {
+                                    await groupExistingWorks(site.id, [...group.jobs, ...other.jobs].map((job) => job.id));
+                                } catch (err) {
+                                    setActionError(err instanceof Error ? err.message : 'No se pudieron agrupar los trabajos.');
+                                } finally {
+                                    setGrouping(false);
+                                }
+                            }}>
+                                <label className="grid min-w-0 flex-1 gap-1 text-xs font-semibold">Otra ficha en la misma ubicación
+                                    <select className="min-h-11 min-w-0 rounded-lg border border-[#E5E7EB] px-2 text-sm" name="otherSite" required defaultValue="">
+                                        <option value="">Seleccioná una obra</option>
+                                        {groups.filter((item) => item.site.id !== site.id).map(({ site: other }) => (
+                                            <option key={other.id} value={other.id}>{[other.name, other.address].filter(Boolean).join(' · ')}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <button className={secondary} disabled={grouping}>{grouping ? 'Agrupando…' : 'Agrupar trabajos'}</button>
+                            </form>
+                        </details>}
+                    </section>
+                    <WorkPayments key={site.id} site={site} jobs={group.jobs} openHistory={hash === '#cobros'} />
+                    {markers.length ? (
+                        <details className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+                            <summary className="cursor-pointer p-3 font-semibold">Mapa de la obra{site.locationApproximate ? ' · Ubicación aproximada' : ''}</summary>
+                            <WorksMap label={'Mapa de ' + site.name} className="h-80 sm:h-96" markers={markers} />
+                        </details>
+                    ) : <p className={card + ' text-sm text-[#525866]'}>La obra todavía no tiene una ubicación marcada.</p>}
+                    <WorkError error={costError} />
+                    {!!journals && !!items && <div className={card}>
+                        <WorkLaborCosts labor={labor} agreedBudget={group.totals.agreedBudget}
+                            totalRecordedCost={[...costs.values()].reduce((sum, amount) => sum + amount, 0)} />
+                    </div>}
                 </>
             )}
         </div>

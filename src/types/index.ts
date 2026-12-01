@@ -30,10 +30,13 @@ export interface Work {
     description: string;
     address: string;
     locality?: string;
+    siteId?: string;
+    locationApproximate?: boolean;
     latitude: number | null;
     longitude: number | null;
     agreedBudget: number;
     collectedAmount: number;
+    legacyCollectedAmount?: number;
     estimatedCosts: number;
     status: WorkStatus;
     startDate: string;
@@ -66,7 +69,9 @@ export interface Movement {
     amount: number;
     date: string;
     createdAt: string;
-    source?: 'payroll';
+    source?: 'payroll' | 'work-payment';
+    paymentMethod?: 'transfer' | 'cash' | 'other';
+    paymentScope?: 'site' | 'job';
 }
 
 export interface PayrollRecord {

@@ -2,6 +2,7 @@
 import {
     collection,
     addDoc,
+    setDoc,
     updateDoc,
     deleteDoc,
     doc,
@@ -12,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase/firebase';
 import type { Movement, MovementType, AccountType, BudgetItem } from '../../types';
+import { isCalendarDate, roundMoney } from '../../utils/attendance';
 
 const MOVEMENTS_COLLECTION = 'movements';
 const BUDGETS_COLLECTION = 'budgets';
@@ -31,9 +33,12 @@ export interface CreateMovementInput {
 export const subscribeToMovements = (
     userId: string,
     onData: (movements: Movement[]) => void,
-    onError: (error: Error) => void
+    onError: (error: Error) => void,
+    options?: { account?: AccountType; workPayments?: boolean }
 ): Unsubscribe => {
-    const q = query(collection(db, MOVEMENTS_COLLECTION), where('userId', '==', userId));
+    const q = query(collection(db, MOVEMENTS_COLLECTION), where('userId', '==', userId),
+        ...(options?.workPayments ? [where('source', '==', 'work-payment')] : []),
+        ...(options?.account === 'household' ? [where('account', '==', 'household')] : []));
 
     return onSnapshot(
         q,
@@ -41,19 +46,23 @@ export const subscribeToMovements = (
             const items = snapshot.docs.flatMap((docSnap): Movement[] => {
                 const data = docSnap.data();
                 if (data.source === 'payroll' && data.voided === true) return [];
+                const account: AccountType = data.account === 'household' ? 'household' : 'myd';
+                if (options?.account && account !== options.account) return [];
                 return [{
                     id: docSnap.id,
                     userId: data.userId,
                     workId: data.workId || undefined,
                     employeeId: data.employeeId || undefined,
                     type: (data.type as MovementType) || 'expense',
-                    account: (data.account as AccountType) || 'myd',
+                    account,
                     category: data.category || 'General',
                     description: data.description || '',
                     amount: Number(data.amount) || 0,
                     date: data.date || new Date().toISOString().slice(0, 10),
                     createdAt: data.createdAt || new Date().toISOString(),
-                    source: data.source === 'payroll' ? 'payroll' : undefined,
+                    source: data.source === 'payroll' || data.source === 'work-payment' ? data.source : undefined,
+                    paymentMethod: data.paymentMethod || undefined,
+                    paymentScope: data.paymentScope || undefined,
                 }];
             });
             items.sort((a, b) => b.date.localeCompare(a.date));
@@ -61,6 +70,37 @@ export const subscribeToMovements = (
         },
         onError
     );
+};
+
+export const saveWorkPayment = async (input: {
+    id: string;
+    userId: string;
+    workId: string;
+    paymentScope: NonNullable<Movement['paymentScope']>;
+    paymentMethod: NonNullable<Movement['paymentMethod']>;
+    amount: number;
+    date: string;
+    reference: string;
+    createdAt: string;
+}) => {
+    const amount = roundMoney(input.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || !isCalendarDate(input.date)) {
+        throw new Error('Ingresá un importe y una fecha válidos.');
+    }
+    await setDoc(doc(db, MOVEMENTS_COLLECTION, 'work_payment_' + input.id), {
+        userId: input.userId,
+        workId: input.workId,
+        paymentScope: input.paymentScope,
+        paymentMethod: input.paymentMethod,
+        type: 'income',
+        account: 'myd',
+        category: 'Cobranza Obra',
+        source: 'work-payment',
+        description: input.reference.trim(),
+        amount,
+        date: input.date,
+        createdAt: input.createdAt,
+    }, { merge: true });
 };
 
 const movementFields = (input: Omit<CreateMovementInput, 'userId' | 'employeeId'>) => ({

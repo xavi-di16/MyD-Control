@@ -6,6 +6,7 @@
     { "source": "/employee-enrollment/:code", "destination": "/index.html" },
     { "source": "/tasks", "destination": "/index.html" },
     { "source": "/login", "destination": "/index.html" },
+    { "source": "/finance/:path*", "destination": "/index.html" },
     { "source": "/budgets/:path*", "destination": "/index.html" },
     { "source": "/reports/:path*", "destination": "/index.html" }
   ]

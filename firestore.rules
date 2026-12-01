@@ -147,14 +147,30 @@ service cloud.firestore {
         return existsAfter(journalPath) ? mirrorsPayrollEntry(movement, getAfter(journalPath).data)
           : voidsRemovedPayroll(movement, get(journalPath).data);
       }
+      function isManualMovement(data) {
+        return !(data.get('source', '') in ['payroll', 'work-payment']);
+      }
+      function isWorkPayment(data) {
+        return data.source == 'work-payment'
+          && movementId.matches('work_payment_[a-zA-Z0-9-]+')
+          && data.type == 'income' && data.account == 'myd'
+          && data.category == 'Cobranza Obra'
+          && data.amount is number && data.amount > 0
+          && data.paymentScope in ['site', 'job']
+          && data.paymentMethod in ['transfer', 'cash', 'other']
+          && get(/databases/$(database)/documents/works/$(data.workId)).data.userId == data.userId;
+      }
       allow read: if isBusinessOwner(resource.data.userId);
       allow update: if isBusinessOwner(resource.data.userId)
         && request.resource.data.userId == resource.data.userId
-        && ((resource.data.get('source', '') != 'payroll' && request.resource.data.get('source', '') != 'payroll')
+        && ((isManualMovement(resource.data) && isManualMovement(request.resource.data))
+          || (resource.data.get('source', '') == 'work-payment' && isWorkPayment(request.resource.data)
+            && request.resource.data.createdAt == resource.data.createdAt)
           || (resource.data.get('source', '') == 'payroll' && request.resource.data.source == 'payroll'
             && request.resource.data.employeeId == resource.data.employeeId && matchesPayrollChange()));
       allow delete: if isBusinessOwner(resource.data.userId) && resource.data.get('source', '') != 'payroll';
-      allow create: if isBusinessOwner(request.resource.data.userId);
+      allow create: if isBusinessOwner(request.resource.data.userId)
+        && (request.resource.data.get('source', '') != 'work-payment' || isWorkPayment(request.resource.data));
     }
 
     match /payrolls/{payrollId} {

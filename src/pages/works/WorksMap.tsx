@@ -18,6 +18,7 @@ interface LocationPicker {
     viewportTarget: MapPosition | null;
     status: WorkStatus;
     onChange: (position: MapPosition) => void;
+    action?: 'mark' | 'center' | 'pan';
 }
 
 const markerIcon = (status: WorkStatus, draggable = false) => {
@@ -52,6 +53,9 @@ export const WorksMap = ({ label, markers = [], onOpenWork, picker, className }:
         picker?.onChange([wrapped.lat, wrapped.lng]);
     });
     const openWork = useEffectEvent((id: string) => onOpenWork?.(id));
+    const clickMap = useEffectEvent((coordinates: L.LatLng) => {
+        if (!picker?.action || picker.action === 'mark') changeLocation(coordinates);
+    });
 
     useEffect(() => {
         if (!container.current) return;
@@ -69,7 +73,7 @@ export const WorksMap = ({ label, markers = [], onOpenWork, picker, className }:
         zoomIn?.setAttribute('title', 'Acercar mapa');
         zoomOut?.setAttribute('aria-label', 'Alejar mapa');
         zoomOut?.setAttribute('title', 'Alejar mapa');
-        if (pickerMode) instance.on('click', (event: L.LeafletMouseEvent) => changeLocation(event.latlng));
+        if (pickerMode) instance.on('click', (event: L.LeafletMouseEvent) => clickMap(event.latlng));
         const resize = new ResizeObserver(() => instance.invalidateSize({ pan: false }));
         resize.observe(container.current);
         return () => {
@@ -130,13 +134,15 @@ export const WorksMap = ({ label, markers = [], onOpenWork, picker, className }:
     return (
         <div className="relative isolate overflow-hidden bg-[#E9EDF0]">
             <div ref={container} className={className} aria-label={label} role="region" />
-            {picker && (
+            {picker?.action === 'center' && <span aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 z-[500] grid size-7 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-[#171717] bg-white/80 font-bold">+</span>}
+            {picker && (!picker.action || picker.action === 'center') && (
                 <button type="button" className="absolute bottom-7 left-3 z-[500] rounded-md bg-white px-3 py-2 text-xs font-bold shadow ring-1 ring-black/10 hover:bg-[#F5F6F8]"
                     onClick={() => {
                         const center = map.current?.getCenter().wrap();
                         if (center) picker.onChange([center.lat, center.lng]);
                     }}>
-                    Poner pin en el centro
+                    Usar este centro
                 </button>
             )}
         </div>

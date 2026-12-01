@@ -1,6 +1,7 @@
 // src/pages/dashboard/DashboardPage.tsx
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { groupWorkSites } from '../../utils/workSites';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Task, Work, Movement, PayrollRecord } from '../../types';
 import { subscribeToUserTasks } from '../../services/firestore/tasksService';
@@ -20,7 +21,7 @@ export const DashboardPage: React.FC = () => {
         if (!user) return;
         const u1 = subscribeToUserTasks(user.uid, setTasks, () => { });
         const u2 = subscribeToWorks(user.uid, setWorks, () => { });
-        const u3 = subscribeToMovements(user.uid, setMovements, () => { });
+        const u3 = subscribeToMovements(user.uid, setMovements, () => { }, { account: 'myd' });
         const u4 = subscribeToPayrolls(user.uid, setPayrolls, () => { });
         return () => {
             u1();
@@ -32,22 +33,15 @@ export const DashboardPage: React.FC = () => {
 
     const pendingTasks = tasks.filter((t) => t.status !== 'completed');
     const completedTasksCount = tasks.filter((t) => t.status === 'completed').length;
-    const activeWorks = works.filter((w) => w.status === 'active');
-    const plannedOrPausedWorks = works.filter(
-        (w) => w.status === 'planned' || w.status === 'paused'
-    );
+    const sites = groupWorkSites(works);
+    const activeWorks = sites.filter((site) => site.status === 'active');
+    const plannedOrPausedWorks = sites.filter((site) => site.status === 'planned' || site.status === 'paused');
 
     const totalIncome = movements
         .filter((m) => m.type === 'income')
         .reduce((acc, m) => acc + m.amount, 0);
     const totalExpense = movements
         .filter((m) => m.type === 'expense')
-        .reduce((acc, m) => acc + m.amount, 0);
-    const mydExpense = movements
-        .filter((m) => m.type === 'expense' && m.account === 'myd')
-        .reduce((acc, m) => acc + m.amount, 0);
-    const householdExpense = movements
-        .filter((m) => m.type === 'expense' && m.account === 'household')
         .reduce((acc, m) => acc + m.amount, 0);
 
     const availableCash = totalIncome - totalExpense;
@@ -59,8 +53,8 @@ export const DashboardPage: React.FC = () => {
 
     const totalAgreedBudget = works.reduce((acc, w) => acc + w.agreedBudget, 0);
     const totalCollected = works.reduce((acc, w) => acc + w.collectedAmount, 0);
-    const pendingCollections = works.reduce(
-        (acc, w) => acc + Math.max(0, w.agreedBudget - w.collectedAmount),
+    const pendingCollections = sites.reduce(
+        (acc, { totals }) => acc + Math.max(0, totals.agreedBudget - totals.collectedAmount),
         0
     );
 
@@ -115,7 +109,7 @@ export const DashboardPage: React.FC = () => {
                     <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-neutral-400">Saldo Disponible en Caja</span>
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#252525] text-[#F5C518]">
-                            CAJA GENERAL
+                            CAJA MYD
                         </span>
                     </div>
                     <p className="text-2xl font-extrabold font-mono-num text-[#F5C518] my-3">
@@ -142,7 +136,7 @@ export const DashboardPage: React.FC = () => {
                         <p className="text-[11px] text-[#717784] mt-0.5">Saldo pendiente por cobrar</p>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-[#717784] border-t border-[#E5E7EB] pt-2.5">
-                        <span>{works.length} obras registradas</span>
+                        <span>{sites.length} obras registradas</span>
                         <span className="font-semibold text-[#171717]">{plannedOrPausedWorks.length} en espera</span>
                     </div>
                 </div>
@@ -234,15 +228,7 @@ export const DashboardPage: React.FC = () => {
                                 Egresos Operativos MYD
                             </span>
                             <span className="text-base font-bold font-mono-num text-red-600 mt-1 block">
-                                -${mydExpense.toLocaleString('es-AR')}
-                            </span>
-                        </div>
-                        <div className="p-3.5 rounded-lg bg-[#F5F6F8] border border-[#E5E7EB]">
-                            <span className="text-[11px] font-medium text-[#717784] block">
-                                Gastos Domésticos
-                            </span>
-                            <span className="text-base font-bold font-mono-num text-[#171717] mt-1 block">
-                                -${householdExpense.toLocaleString('es-AR')}
+                                -${totalExpense.toLocaleString('es-AR')}
                             </span>
                         </div>
                     </div>
@@ -282,7 +268,7 @@ export const DashboardPage: React.FC = () => {
                         </Link>
                     </div>
 
-                    {works.length === 0 ? (
+                    {sites.length === 0 ? (
                         <div className="p-6 rounded-lg bg-[#F5F6F8] border border-dashed border-[#E5E7EB] text-center">
                             <p className="text-xs text-[#717784]">No hay obras registradas todavía.</p>
                             <Link
@@ -294,12 +280,8 @@ export const DashboardPage: React.FC = () => {
                         </div>
                     ) : (
                         <div className="space-y-2.5">
-                            {works.slice(0, 3).map((w) => {
-                                const metrics = calculateWorkMetrics({
-                                    agreedBudget: w.agreedBudget,
-                                    collectedAmount: w.collectedAmount,
-                                    estimatedCosts: w.estimatedCosts,
-                                });
+                            {sites.slice(0, 3).map(({ site: w, totals }) => {
+                                const metrics = calculateWorkMetrics(totals);
                                 return (
                                     <div
                                         key={w.id}
@@ -395,10 +377,10 @@ export const DashboardPage: React.FC = () => {
                                 <div key={m.id} className="py-3 flex items-center justify-between gap-3">
                                     <div className="min-w-0">
                                         <p className="text-xs font-semibold text-[#171717] truncate">
-                                            {m.description}
+                                            {m.description || m.category}
                                         </p>
                                         <p className="text-[11px] text-[#717784]">
-                                            {m.date} · {m.category} ({m.account === 'myd' ? 'MYD' : 'Doméstico'})
+                                            {m.date} · {m.category}
                                         </p>
                                     </div>
                                     <span

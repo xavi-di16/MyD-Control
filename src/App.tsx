@@ -37,8 +37,10 @@ export const App: React.FC = () => {
             <Route path="works/:workId" element={<WorkDetailPage />} />
             <Route path="employees/*" element={<EmployeesPage />} />
             <Route path="finance" element={<FinancePage />} />
+            <Route path="finance/personal" element={<FinancePage key="personal" account="household" />} />
             <Route path="budgets" element={<BudgetsPage />} />
             <Route path="budgets/document" element={<DocumentComposer key="budget" kind="budget" />} />
+            <Route path="budgets/technical-report" element={<DocumentComposer key="technical" kind="report" technical />} />
             <Route path="reports" element={<ReportsPage />} />
             <Route path="reports/document" element={<DocumentComposer key="report" kind="report" />} />
           </Route>

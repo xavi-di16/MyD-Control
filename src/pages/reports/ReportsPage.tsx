@@ -1,6 +1,7 @@
 // src/pages/reports/ReportsPage.tsx
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { groupWorkSites } from '../../utils/workSites';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Movement, PayrollRecord, Work, Task, WeeklyJournal } from '../../types';
 import { subscribeToMovements } from '../../services/firestore/financeService';
@@ -29,7 +30,7 @@ export const ReportsPage: React.FC = () => {
 
     useEffect(() => {
         if (!user) return;
-        const u1 = subscribeToMovements(user.uid, setMovements, () => { });
+        const u1 = subscribeToMovements(user.uid, setMovements, () => { }, { account: 'myd' });
         const u2 = subscribeToPayrolls(user.uid, setPayrolls, () => { });
         const u3 = subscribeToWorks(user.uid, setWorks, () => { });
         const u4 = subscribeToUserTasks(user.uid, setTasks, () => { });
@@ -52,11 +53,7 @@ export const ReportsPage: React.FC = () => {
         .reduce((acc, m) => acc + m.amount, 0);
 
     const mydExpense = periodMovements
-        .filter((m) => m.type === 'expense' && m.account === 'myd')
-        .reduce((acc, m) => acc + m.amount, 0);
-
-    const householdExpense = periodMovements
-        .filter((m) => m.type === 'expense' && m.account === 'household')
+        .filter((m) => m.type === 'expense')
         .reduce((acc, m) => acc + m.amount, 0);
 
     const totalPayrollPending = payrolls.reduce(
@@ -67,12 +64,12 @@ export const ReportsPage: React.FC = () => {
     const employeeLabor = periodLabor.reduce((sum, day) => sum + (day.isOwner ? 0 : day.amount), 0);
     const ownerLabor = periodLabor.reduce((sum, day) => sum + (day.isOwner ? day.amount : 0), 0);
 
-    const totalPendingCollections = works.reduce(
-        (acc, w) => acc + Math.max(0, w.agreedBudget - w.collectedAmount),
+    const totalPendingCollections = groupWorkSites(works).reduce(
+        (acc, { totals }) => acc + Math.max(0, totals.agreedBudget - totals.collectedAmount),
         0
     );
 
-    const netBalance = income - mydExpense - householdExpense;
+    const netBalance = income - mydExpense;
 
     const reportText = [
         'CIERRE SEMANAL',
@@ -83,7 +80,7 @@ export const ReportsPage: React.FC = () => {
     const internalSummary = [
         'RESUMEN INTERNO DEL PERÍODO',
         `Ingresos: ${money(income)}`,
-        `Egresos MYD: ${money(mydExpense)} · Gastos domésticos: ${money(householdExpense)}`,
+        `Egresos MYD: ${money(mydExpense)}`,
         `Saldo neto: ${money(netBalance)}`,
         `Jornales pendientes: ${money(totalPayrollPending)} · Cobranzas pendientes: ${money(totalPendingCollections)}`,
         `Costo de asistencia: empleados ${money(employeeLabor)} / propietario ${money(ownerLabor)}`,
@@ -142,7 +139,7 @@ export const ReportsPage: React.FC = () => {
                         state={{ reportText, internalSummary }}
                         className="px-4 py-2.5 bg-[#F5C518] hover:bg-[#E0AD00] text-[#171717] font-bold rounded-lg text-xs transition shadow-2xs cursor-pointer"
                     >
-                        Preparar informe PDF
+                        Preparar cierre de empresa PDF
                     </Link>
                     <button
                         type="button"
@@ -236,9 +233,9 @@ export const ReportsPage: React.FC = () => {
                         </p>
                     </div>
                     <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">
-                        <p className="text-xs font-semibold text-[#717784]">Gastos MYD / Domésticos</p>
+                        <p className="text-xs font-semibold text-[#717784]">Gastos MYD</p>
                         <p className="text-xl font-extrabold font-mono-num text-red-600 mt-1">
-                            -${mydExpense.toLocaleString('es-AR')} / -${householdExpense.toLocaleString('es-AR')}
+                            -${mydExpense.toLocaleString('es-AR')}
                         </p>
                     </div>
                     <div className="p-4 rounded-xl bg-[#171717] text-white">
