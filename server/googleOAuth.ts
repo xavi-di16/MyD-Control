@@ -1,6 +1,6 @@
 import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { ApiError } from './firebaseAdmin.ts';
+import { ApiError } from './firebaseAdmin.js';
 
 export interface GoogleConfig {
     clientId: string;

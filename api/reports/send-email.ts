@@ -1,7 +1,6 @@
+import type { ApiRequest, ApiResponse } from '../../server/firebaseAdmin.js';
 import nodemailer from 'nodemailer';
-import { apiBody, apiFailure, businessSession, firebaseAdmin, type ApiRequest, type ApiResponse } from '../../server/firebaseAdmin.ts';
-import { loadCompanySummary, reportingPeriod } from '../../server/companySummary.ts';
-import { financialRows, summaryPeriodLabel, type SummaryTask } from '../../src/utils/companySummary.ts';
+import type { SummaryTask } from '../../src/utils/companySummary.js';
 
 function escapeHtml(text: string): string {
     return text
@@ -90,6 +89,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return res.status(405).json({ error: 'Método no permitido. Usa POST.' });
     }
 
+    const dependencies = await Promise.all([
+        import('../../server/firebaseAdmin.js'),
+        import('../../server/companySummary.js'),
+        import('../../src/utils/companySummary.js'),
+    ]).catch((error: unknown) => {
+        console.error('No se pudo cargar envío de correo', error);
+        return null;
+    });
+    if (!dependencies) return res.status(503).json({ error: 'La función de envío de correo no pudo iniciar. Revisá el registro del despliegue.' });
+    const [
+        { apiBody, apiFailure, businessSession, firebaseAdmin },
+        { loadCompanySummary, reportingPeriod },
+        { financialRows, summaryPeriodLabel },
+    ] = dependencies;
+
     try {
         const firebase = firebaseAdmin();
         const user = await businessSession(req, firebase);
@@ -115,7 +129,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             auth: {
                 user: gmailUser,
                 pass: gmailAppPassword.replace(/\s+/g, ''),
-            },
+           },
         });
 
         const { pending: pendingTasks, completed: completedTasks } = summary;

@@ -1,5 +1,5 @@
-import type { Work, WorkStatus } from '../types/index.ts';
-import { mapPosition } from './coordinates.ts';
+import type { Work, WorkStatus } from '../types/index.js';
+import { mapPosition } from './coordinates.js';
 
 export const readWork = (id: string, data: Record<string, unknown>): Work => {
     const text = (value: unknown) => typeof value === 'string' ? value : '';

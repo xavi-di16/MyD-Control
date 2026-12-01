@@ -17,43 +17,45 @@ export interface PrintDraft {
 }
 
 export const renderLegacyDocument = (document: Document, draft: PrintDraft, kind: 'budget' | 'report', company = false) => {
-    const text = (id: string, value: string) => {
-        const element = document.getElementById(id);
-        if (element) element.innerText = value;
-    };
-    const list = (container: HTMLElement, value: string) => {
-        container.replaceChildren();
-        if (!value) return;
-        const ul = document.createElement('ul');
-        ul.style.margin = '0';
-        ul.style.paddingLeft = '18px';
-        for (const line of value.split('\n')) {
-            if (!line.trim()) continue;
-            const li = document.createElement('li');
-            li.textContent = line.trim();
-            ul.append(li);
-        }
-        container.append(ul);
+    const output = {
+        text(id: string, value: string) {
+            const element = document.getElementById(id);
+            if (element) element.innerText = value;
+        },
+        list(container: HTMLElement, value: string) {
+            container.replaceChildren();
+            if (!value) return;
+            const ul = document.createElement('ul');
+            ul.style.margin = '0';
+            ul.style.paddingLeft = '18px';
+            for (const line of value.split('\n')) {
+                if (!line.trim()) continue;
+                const li = document.createElement('li');
+                li.textContent = line.trim();
+                ul.append(li);
+            }
+            container.append(ul);
+        },
     };
 
-    text('outClient', draft.client || 'Nombre Cliente');
-    text('outClientDetail', draft.detail);
-    text('outNum', draft.number);
-    text('outDate', draft.date.split('-').reverse().join('/'));
+    output.text('outClient', draft.client || 'Nombre Cliente');
+    output.text('outClientDetail', draft.detail);
+    output.text('outNum', draft.number);
+    output.text('outDate', draft.date.split('-').reverse().join('/'));
 
     if (kind === 'report') {
         if (company) {
             const heading = document.getElementById('outNum')?.previousElementSibling;
             if (heading) heading.textContent = 'CIERRE DE EMPRESA N°';
         }
-        text('outReportText', draft.description || 'El texto del informe técnico aparecerá aquí...');
+        output.text('outReportText', draft.description || 'El texto del informe técnico aparecerá aquí...');
         return;
     }
 
-    text('outObject', draft.description);
-    text('outPrice', draft.price);
-    text('outTime', draft.deadline);
-    text('outPayment', draft.payment);
+    output.text('outObject', draft.description);
+    output.text('outPrice', draft.price);
+    output.text('outTime', draft.deadline);
+    output.text('outPayment', draft.payment);
 
     const container = document.getElementById('outSections');
     const scope = document.getElementById('scopeSection');
@@ -68,7 +70,7 @@ export const renderLegacyDocument = (document: Document, draft: PrintDraft, kind
             heading.textContent = section.title;
             const body = document.createElement('div');
             body.className = 'work-item-content';
-            list(body, section.content);
+            output.list(body, section.content);
             group.append(heading, body);
             container.append(group);
         }
@@ -77,6 +79,6 @@ export const renderLegacyDocument = (document: Document, draft: PrintDraft, kind
     const notesContent = document.getElementById('outNotes');
     if (notes && notesContent) {
         notes.style.display = draft.notes.trim() ? 'block' : 'none';
-        list(notesContent, draft.notes);
+        output.list(notesContent, draft.notes);
     }
 };

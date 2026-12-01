@@ -1,11 +1,25 @@
-import { apiBody, apiFailure, businessSession, firebaseAdmin, type ApiRequest, type ApiResponse } from '../../server/firebaseAdmin.ts';
-import { createGoogleConsent, finishGoogleConsent, googleConfig } from '../../server/googleOAuth.ts';
-import { calendarScope, reconcileCalendar } from '../../server/googleCalendar.ts';
+import type { ApiRequest, ApiResponse } from '../../server/firebaseAdmin.js';
 
 const states = 'calendarOAuth';
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
     res.setHeader('Cache-Control', 'no-store');
+
+    const dependencies = await Promise.all([
+        import('../../server/firebaseAdmin.js'),
+        import('../../server/googleOAuth.js'),
+        import('../../server/googleCalendar.js'),
+    ]).catch((error: unknown) => {
+        console.error('No se pudo cargar Google Calendar', error);
+        return null;
+    });
+    if (!dependencies) return res.status(503).json({ error: 'La función de Google Calendar no pudo iniciar. Revisá el registro del despliegue.' });
+    const [
+        { apiBody, apiFailure, businessSession, firebaseAdmin },
+        { createGoogleConsent, finishGoogleConsent, googleConfig },
+        { calendarScope, reconcileCalendar },
+    ] = dependencies;
+
     try {
         const config = googleConfig('Calendar');
         const firebase = firebaseAdmin();

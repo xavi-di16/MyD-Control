@@ -1,6 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { ApiError } from './firebaseAdmin.ts';
-import { nonce, sha } from './googleOAuth.ts';
+import { ApiError } from './firebaseAdmin.js';
+import { nonce, sha } from './googleOAuth.js';
 
 export const driveScope = 'https://www.googleapis.com/auth/drive.file';
 const api = 'https://www.googleapis.com/drive/v3';

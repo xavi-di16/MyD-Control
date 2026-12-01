@@ -1,12 +1,28 @@
-import { ApiError, apiBody, apiFailure, businessSession, firebaseAdmin, type ApiRequest, type ApiResponse } from '../../server/firebaseAdmin.ts';
-import { archiveBudget, archiveReport, budgetCollection, reportCollection, validDocumentId } from '../../server/documentArchive.ts';
-import { driveAccount, driveScope, driveStorage } from '../../server/googleDrive.ts';
-import { createGoogleConsent, finishGoogleConsent, googleAccessToken, googleConfig, type GoogleSettings } from '../../server/googleOAuth.ts';
+import type { ApiRequest, ApiResponse } from '../../server/firebaseAdmin.js';
+import type { GoogleSettings } from '../../server/googleOAuth.js';
 
 const states = 'driveOAuth';
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
     res.setHeader('Cache-Control', 'no-store');
+
+    const dependencies = await Promise.all([
+        import('../../server/firebaseAdmin.js'),
+        import('../../server/documentArchive.js'),
+        import('../../server/googleDrive.js'),
+        import('../../server/googleOAuth.js'),
+    ]).catch((error: unknown) => {
+        console.error('No se pudo cargar Google Drive', error);
+        return null;
+    });
+    if (!dependencies) return res.status(503).json({ error: 'La función de Google Drive no pudo iniciar. Revisá el registro del despliegue.' });
+    const [
+        { ApiError, apiBody, apiFailure, businessSession, firebaseAdmin },
+        { archiveBudget, archiveReport, budgetCollection, reportCollection, validDocumentId },
+        { driveAccount, driveScope, driveStorage },
+        { createGoogleConsent, finishGoogleConsent, googleAccessToken, googleConfig },
+    ] = dependencies;
+
     try {
         const firebase = firebaseAdmin();
         const { db } = firebase;

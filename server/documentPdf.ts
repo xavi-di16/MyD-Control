@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { renderLegacyDocument, type PrintDraft } from '../src/pages/documents/legacyPrintDocument.ts';
+import { renderLegacyDocument, type PrintDraft } from '../src/pages/documents/legacyPrintDocument.js';
 
 export const documentPdf = async (kind: 'budget' | 'report', draft: PrintDraft, company = false) => {
     const folder = resolve('public/plantillas');

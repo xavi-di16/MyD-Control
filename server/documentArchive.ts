@@ -1,15 +1,15 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import type { PrintDraft } from '../src/pages/documents/legacyPrintDocument.ts';
-import type { ArchivedBudget, ArchivedReport } from '../src/services/drive/archiveTypes.ts';
-import { parseBudgetPrice } from '../src/utils/budgetPrice.ts';
-import { summaryPeriodLabel, summaryReportText } from '../src/utils/companySummary.ts';
-import { groupWorkSites } from '../src/utils/workSites.ts';
-import { readWork } from '../src/utils/workRecords.ts';
-import { loadCompanySummary, reportingPeriod } from './companySummary.ts';
-import { documentPdf } from './documentPdf.ts';
-import { ApiError } from './firebaseAdmin.ts';
-import { drivePdfUrl, driveStorage } from './googleDrive.ts';
-import { nonce } from './googleOAuth.ts';
+import type { PrintDraft } from '../src/pages/documents/legacyPrintDocument.js';
+import type { ArchivedBudget, ArchivedReport } from '../src/services/drive/archiveTypes.js';
+import { parseBudgetPrice } from '../src/utils/budgetPrice.js';
+import { summaryPeriodLabel, summaryReportText } from '../src/utils/companySummary.js';
+import { groupWorkSites } from '../src/utils/workSites.js';
+import { readWork } from '../src/utils/workRecords.js';
+import { loadCompanySummary, reportingPeriod } from './companySummary.js';
+import { documentPdf } from './documentPdf.js';
+import { ApiError } from './firebaseAdmin.js';
+import { drivePdfUrl, driveStorage } from './googleDrive.js';
+import { nonce } from './googleOAuth.js';
 
 export const budgetCollection = (db: Firestore, uid: string) => db.collection('staff').doc(uid).collection('documentBudgets');
 export const reportCollection = (db: Firestore, uid: string) => db.collection('staff').doc(uid).collection('progressReports');

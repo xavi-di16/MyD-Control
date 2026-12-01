@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { googleAccessToken, nonce, sha, type GoogleConfig, type GoogleSettings } from './googleOAuth.ts';
+import { googleAccessToken, nonce, sha, type GoogleConfig, type GoogleSettings } from './googleOAuth.js';
 
 const calendarApi = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 export const calendarScope = 'https://www.googleapis.com/auth/calendar.events.owned';

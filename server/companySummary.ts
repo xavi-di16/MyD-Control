@@ -1,6 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { companySummary, reportingDate, type ReportingPeriod, type SummaryTask } from '../src/utils/companySummary.ts';
-import { ApiError } from './firebaseAdmin.ts';
+import { companySummary, reportingDate, type ReportingPeriod, type SummaryTask } from '../src/utils/companySummary.js';
+import { ApiError } from './firebaseAdmin.js';
 
 const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date)
     && new Date(date + 'T00:00:00Z').toJSON()?.slice(0, 10) === date;
