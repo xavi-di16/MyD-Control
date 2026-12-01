@@ -11,9 +11,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         import('../../server/googleCalendar.js'),
     ]).catch((error: unknown) => {
         console.error('No se pudo cargar Google Calendar', error);
+        const missing = error instanceof Error ? error.message.match(/Cannot find (?:module|package) '([^']+)'/)?.[1] : undefined;
+        const component = missing?.split(/[\\/]/).at(-1);
+        const diagnostic = error instanceof Error ? [error.name, component].filter(Boolean).join(' · ') : 'Error de inicio';
+        res.status(503).json({
+            error: 'La función de Google Calendar no pudo iniciar. Revisá el registro del despliegue.',
+            diagnostic,
+        });
         return null;
     });
-    if (!dependencies) return res.status(503).json({ error: 'La función de Google Calendar no pudo iniciar. Revisá el registro del despliegue.' });
+    if (!dependencies) return;
     const [
         { apiBody, apiFailure, businessSession, firebaseAdmin },
         { createGoogleConsent, finishGoogleConsent, googleConfig },
