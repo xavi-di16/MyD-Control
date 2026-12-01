@@ -25,7 +25,7 @@ export const documentPdf = async (kind: 'budget' | 'report', draft: PrintDraft, 
         });
         const documentHandle = await page.evaluateHandle(() => document);
         await page.evaluate(renderLegacyDocument, documentHandle, draft, kind, company);
-        return Buffer.from(await page.pdf({ preferCSSPageSize: true, printBackground: true, timeout: 15000 }));
+        return Buffer.from(await page.pdf({ format: 'letter', printBackground: true, timeout: 15000 }));
     } finally {
         await browser.close();
     }
