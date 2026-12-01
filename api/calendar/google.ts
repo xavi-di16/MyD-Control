@@ -11,9 +11,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         import('../../server/googleCalendar.js'),
     ]).catch((error: unknown) => {
         console.error('No se pudo cargar Google Calendar', error);
-        const missing = error instanceof Error ? error.message.match(/Cannot find (?:module|package) '([^']+)'/)?.[1] : undefined;
-        const component = missing?.split(/[\\/]/).at(-1);
-        const diagnostic = error instanceof Error ? [error.name, component].filter(Boolean).join(' · ') : 'Error de inicio';
+        const startup = error as NodeJS.ErrnoException | undefined;
+        const moduleHint = startup?.stack?.match(/(?:\/node_modules\/|\/server\/)([\w@.-]+(?:\/[\w@.-]+){0,2})/)?.[1];
+        const message = startup?.message?.split('\n')[0].replace(/['"]([^'"]*)['"]/g,
+            (_, name: string) => /^[\w@./-]{1,100}$/.test(name) ? name.split('/').at(-1) ?? '' : '(valor omitido)');
+        const diagnostic = [startup?.code, moduleHint, message?.slice(0, 140)].filter(Boolean).join(' · ');
         res.status(503).json({
             error: 'La función de Google Calendar no pudo iniciar. Revisá el registro del despliegue.',
             diagnostic,
