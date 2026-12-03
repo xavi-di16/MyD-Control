@@ -8,7 +8,11 @@ type Connection = { connected: boolean; email?: string };
 export const DriveConnection = ({ user, returnTo, beforeConnect }: { user: User; returnTo: string; beforeConnect?: () => void }) => {
     const [params] = useSearchParams();
     const [connection, setConnection] = useState<Connection>();
-    const [message, setMessage] = useState(params.get('drive') === 'error' ? 'Google Drive no pudo autorizar la conexión.' : '');
+    const [message, setMessage] = useState(() => {
+        const result = params.get('drive');
+        if (result === 'permission') return 'Google no concedió el permiso para guardar archivos. Conectá Drive y aceptá ese permiso.';
+        return result === 'error' ? 'Google Drive no pudo autorizar la conexión.' : '';
+    });
     const [checking, setChecking] = useState(true);
     const [busy, setBusy] = useState(false);
     const [retry, setRetry] = useState(0);

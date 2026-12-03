@@ -65,16 +65,28 @@ const requestTokens = async (config: GoogleConfig, parameters: Record<string, st
         if (result.error === 'invalid_grant') throw new ApiError('El permiso de Google venció o fue revocado. Volvé a conectar tu cuenta.', 409);
         throw new ApiError('Google rechazó la autorización. Revisá la configuración y volvé a conectar tu cuenta.', 502);
     }
-    const tokens = await response.json() as { access_token?: string; refresh_token?: string };
+    const tokens = await response.json() as { access_token?: string; refresh_token?: string; scope?: string };
     if (!tokens.access_token) throw new ApiError('Google no devolvió un permiso válido.', 502);
-    return { access_token: tokens.access_token, refresh_token: tokens.refresh_token };
+    return { access_token: tokens.access_token, refresh_token: tokens.refresh_token, scope: tokens.scope };
 };
 
-export const googleAccessToken = async (config: GoogleConfig, settings: GoogleSettings) => {
+export class GoogleScopeError extends ApiError {
+    constructor() {
+        super('Google no concedió el permiso para guardar archivos en Drive. Volvé a autorizar y aceptá ese permiso.', 409);
+    }
+}
+
+export const requireGoogleScope = (granted: string | undefined, scope: string) => {
+    if (typeof granted === 'string' && !granted.split(/\s+/).includes(scope)) throw new GoogleScopeError();
+};
+
+export const googleAccessToken = async (config: GoogleConfig, settings: GoogleSettings, requiredScope?: string) => {
     const decipher = createDecipheriv('aes-256-gcm', config.tokenKey, Buffer.from(settings.iv, 'base64'));
     decipher.setAuthTag(Buffer.from(settings.tag, 'base64'));
     const refreshToken = Buffer.concat([decipher.update(Buffer.from(settings.payload, 'base64')), decipher.final()]).toString('utf8');
-    return (await requestTokens(config, { grant_type: 'refresh_token', refresh_token: refreshToken })).access_token;
+    const { access_token: accessToken, scope } = await requestTokens(config, { grant_type: 'refresh_token', refresh_token: refreshToken });
+    if (requiredScope) requireGoogleScope(scope, requiredScope);
+    return accessToken;
 };
 
 export const finishGoogleConsent = async (db: Firestore, config: GoogleConfig, collection: string, state: string, code: string) => {
@@ -91,5 +103,6 @@ export const finishGoogleConsent = async (db: Firestore, config: GoogleConfig, c
         grant_type: 'authorization_code', code, redirect_uri: config.redirectUri, code_verifier: pending.verifier,
     });
     if (!tokens.refresh_token) throw new Error('Google no devolvió acceso continuo.');
-    return { uid: pending.uid, returnTo: pending.returnTo, accessToken: tokens.access_token, settings: googleSettings(config, tokens.refresh_token) };
+    return { uid: pending.uid, returnTo: pending.returnTo, accessToken: tokens.access_token, scope: tokens.scope,
+        settings: googleSettings(config, tokens.refresh_token) };
 };

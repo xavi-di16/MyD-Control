@@ -20,7 +20,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         { ApiError, apiBody, apiFailure, businessSession, firebaseAdmin },
         { archiveBudget, archiveReport, budgetCollection, reportCollection, validDocumentId },
         { driveAccount, driveScope, driveStorage },
-        { createGoogleConsent, finishGoogleConsent, googleAccessToken, googleConfig },
+        { createGoogleConsent, finishGoogleConsent, googleAccessToken, googleConfig, GoogleScopeError, requireGoogleScope },
     ] = dependencies;
 
     try {
@@ -32,13 +32,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             if (!params.has('state')) return res.status(400).json({ error: 'Falta la autorización de Google Drive.' });
             let redirect = new URL('/documents', config.redirectUri);
             try {
-                const { uid, accessToken, settings, returnTo } = await finishGoogleConsent(db, config, states, params.get('state') ?? '', params.get('code') ?? '');
+                const { uid, accessToken, settings, returnTo, scope } = await finishGoogleConsent(db, config, states, params.get('state') ?? '', params.get('code') ?? '');
                 redirect = new URL(returnTo || '/documents', config.redirectUri);
+                requireGoogleScope(scope, driveScope);
                 const account = await driveAccount(accessToken);
                 await db.collection('driveConnections').doc(uid).set({ ...settings, ...account });
                 redirect.searchParams.set('drive', 'connected');
-            } catch {
-                redirect.searchParams.set('drive', 'error');
+            } catch (error) {
+                redirect.searchParams.set('drive', error instanceof GoogleScopeError ? 'permission' : 'error');
             }
             res.setHeader('Location', redirect.href);
             return res.status(303).end();
@@ -77,7 +78,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (action === 'state') return res.status(200).json({ connected: !!saved, accountEmail: saved?.accountEmail ?? '' });
         if (action !== 'save-budget' && action !== 'save-report') return res.status(400).json({ error: 'Acción inválida.' });
         if (!saved) throw new ApiError('Conectá Google Drive para guardar el PDF.', 409);
-        const token = await googleAccessToken(config, saved);
+        const token = await googleAccessToken(config, saved, driveScope);
         const drive = driveStorage(db, uid, token, saved.accountId);
         if (action === 'save-budget') return res.status(200).json({ budget: await archiveBudget(db, uid, drive, body) });
         return res.status(200).json({ report: await archiveReport(db, uid, drive, body) });

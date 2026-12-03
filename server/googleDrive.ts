@@ -14,21 +14,40 @@ function driveRequest(token: string, url: string, options?: RequestInit) {
     });
 }
 
-async function requireDriveSuccess(result: Response) {
+async function requireDriveSuccess(result: Response, operation: string) {
     if (result.ok) return;
-    if ([401, 403].includes(result.status)) {
-        const response = await result.json().catch(() => ({})) as { error?: { errors?: { reason?: string }[] } };
-        if (response.error?.errors?.some(({ reason }) => reason === 'accessNotConfigured')) {
-            throw new ApiError('Habilitá Google Drive API en el proyecto de Google Cloud.', 502);
-        }
-        throw new ApiError('Google Drive rechazó el acceso. Revisá la conexión y los permisos del archivo.', 409);
+    const response = await result.json().catch(() => null) as {
+        error?: { errors?: { reason?: string }[]; details?: { reason?: string }[] };
+    } | null;
+    const reasons = [...(response?.error?.errors ?? []), ...(response?.error?.details ?? [])]
+        .flatMap(({ reason }) => typeof reason === 'string' && /^[\w]{1,64}$/.test(reason) ? [reason] : []);
+    const hasReason = (...codes: string[]) => reasons.some((reason) => codes.includes(reason));
+    const detail = 'al ' + operation + ' (HTTP ' + result.status + (reasons.length ? ', ' + reasons.join(', ') : '') + ').';
+
+    if (hasReason('storageQuotaExceeded')) {
+        throw new ApiError('Google Drive está sin espacio ' + detail + ' Liberá espacio en la cuenta conectada y reintentá.', 409);
     }
-    throw new ApiError('Google Drive no pudo guardar el documento. Volvé a intentar.', 502);
+    if (hasReason('accessNotConfigured', 'SERVICE_DISABLED')) {
+        throw new ApiError('Google Drive API no está habilitada para el cliente OAuth ' + detail, 502);
+    }
+    if (result.status === 401 || hasReason('insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT')) {
+        throw new ApiError('Google Drive requiere autorización ' + detail + ' Tocá «Volver a autorizar» y aceptá el permiso de Drive.', 409);
+    }
+    if (hasReason('domainPolicy', 'ORG_RESTRICTION_VIOLATION')) {
+        throw new ApiError('La organización de Google bloqueó el acceso a Drive ' + detail + ' Consultá al administrador de esa cuenta.', 409);
+    }
+    if (result.status === 429 || hasReason('rateLimitExceeded', 'userRateLimitExceeded')) {
+        throw new ApiError('Google Drive aplicó un límite temporal ' + detail + ' Esperá unos segundos y reintentá.', 429);
+    }
+    if (result.status === 403) {
+        throw new ApiError('Google Drive denegó el acceso ' + detail, 409);
+    }
+    throw new ApiError('Google Drive encontró un error ' + detail + ' Volvé a intentar.', 502);
 }
 
 export const driveAccount = async (token: string) => {
     const response = await driveRequest(token, api + '/about?fields=user(permissionId,emailAddress)');
-    await requireDriveSuccess(response);
+    await requireDriveSuccess(response, 'consultar la cuenta');
     const { user } = await response.json() as { user?: { permissionId?: string; emailAddress?: string } };
     if (!user?.permissionId) throw new ApiError('No pudimos identificar la cuenta de Google Drive.', 502);
     return { accountId: user.permissionId, accountEmail: user.emailAddress ?? '' };
@@ -40,7 +59,7 @@ export const driveStorage = (db: Firestore, uid: string, token: string, accountI
         const current = (await ref.get()).data()?.id;
         if (typeof current === 'string' && current !== obsoleteId) return current;
         const result = await driveRequest(token, api + '/files/generateIds?count=1&space=drive');
-        await requireDriveSuccess(result);
+        await requireDriveSuccess(result, 'reservar un ID para el archivo');
         const { ids } = await result.json() as { ids?: string[] };
         const id = ids?.[0];
         if (!id) throw new ApiError('Google Drive no pudo reservar el archivo.', 502);
@@ -78,7 +97,7 @@ export const driveStorage = (db: Firestore, uid: string, token: string, accountI
             if (typeof destination === 'string') {
                 const info = await driveRequest(token, api + '/files' + suffix + '?fields=parents');
                 if (!obsoleteId && info.status === 404) return put(key, metadata, pdf, id);
-                await requireDriveSuccess(info);
+                await requireDriveSuccess(info, pdf ? 'consultar la carpeta del PDF' : 'consultar la ubicación de la carpeta');
                 const { parents } = await info.json() as { parents?: string[] };
                 if (!parents?.includes(destination)) {
                     params.set('addParents', destination);
@@ -87,9 +106,9 @@ export const driveStorage = (db: Firestore, uid: string, token: string, accountI
             }
             const updated = await request('PATCH', suffix, { name: metadata.name, trashed: false });
             if (!obsoleteId && updated.status === 404) return put(key, metadata, pdf, id);
-            await requireDriveSuccess(updated);
+            await requireDriveSuccess(updated, pdf ? 'actualizar el PDF' : 'actualizar la carpeta');
         } else {
-            await requireDriveSuccess(created);
+            await requireDriveSuccess(created, pdf ? 'subir el PDF' : 'crear la carpeta');
         }
         return id;
     };
