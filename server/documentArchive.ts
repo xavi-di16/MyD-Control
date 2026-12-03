@@ -128,8 +128,9 @@ export const archiveTechnicalReport = async (db: Firestore, uid: string, drive: 
 };
 
 export const listArchivedDocuments = async (db: Firestore, uid: string) => {
-    const [budgets, technical, company] = await Promise.all([
+    const [budgets, technical, company, files] = await Promise.all([
         budgetCollection(db, uid).get(), technicalReportCollection(db, uid).get(), reportCollection(db, uid).get(),
+        db.collection('staff').doc(uid).collection('whatsappFiles').get(),
     ]);
     return [
         ...budgets.docs.map((entry): ArchivedDocument => {
@@ -141,6 +142,7 @@ export const listArchivedDocuments = async (db: Firestore, uid: string) => {
             };
         }),
         ...technical.docs.map((entry) => entry.data() as ArchivedDocument),
+        ...files.docs.map((entry) => entry.data() as ArchivedDocument),
         ...company.docs.map((entry): ArchivedDocument => {
             const report = entry.data() as ArchivedReport;
             return { id: entry.id, kind: 'company', name: report.name, url: report.url, createdAt: report.createdAt,

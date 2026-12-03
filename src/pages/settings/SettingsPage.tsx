@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import type { useGoogleCalendar } from '../../hooks/useGoogleCalendar';
 import { DriveConnection } from '../documents/DriveConnection';
 import { GoogleCalendarPanel } from './GoogleCalendarPanel';
+import { WhatsAppConnection } from './WhatsAppConnection';
 import { getTheme, saveTheme } from './theme';
 
 const card = 'rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6';
@@ -17,7 +18,7 @@ export const SettingsPage = () => {
     const separator = returnTo?.includes('?') ? '&' : '?';
 
     useEffect(() => {
-        if (hash === '#google-drive' || hash === '#google-calendar') document.getElementById(hash.slice(1))?.scrollIntoView();
+        if (hash === '#google-drive' || hash === '#google-calendar' || hash === '#whatsapp') document.getElementById(hash.slice(1))?.scrollIntoView();
         else window.scrollTo(0, 0);
     }, [hash]);
 
@@ -46,6 +47,7 @@ export const SettingsPage = () => {
                     {synchronized ? 'Sincronización activa' : 'Esperando conexión con el servidor'}
                 </p>
             </section>
+            {user && <WhatsAppConnection user={user} />}
             <section aria-labelledby="connections-heading" className="space-y-3">
                 <h2 id="connections-heading" className="text-lg font-bold">Conexiones de Google</h2>
                 <div id="google-calendar" className="scroll-mt-20"><GoogleCalendarPanel {...calendar} /></div>

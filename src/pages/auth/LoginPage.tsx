@@ -1,6 +1,7 @@
 // src/pages/auth/LoginPage.tsx
 import React, { useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import { BrandMark } from '../../components/brand/BrandMark';
 import { useAuth } from '../../contexts/AuthContext';
 
 export const LoginPage: React.FC = () => {
@@ -65,9 +66,7 @@ export const LoginPage: React.FC = () => {
             <div className="hidden lg:flex lg:col-span-5 bg-[#171717] text-white p-12 flex-col justify-between relative overflow-hidden">
                 <div className="relative z-10">
                     <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-[#F5C518] text-[#171717] font-extrabold text-base flex items-center justify-center tracking-tighter">
-                            MYD
-                        </div>
+                        <BrandMark className="size-10" />
                         <div>
                             <span className="text-base font-bold tracking-tight text-white block">
                                 MYD CONTROL
@@ -139,9 +138,7 @@ export const LoginPage: React.FC = () => {
                 <div className="max-w-md w-full bg-white border border-[#E5E7EB] rounded-2xl shadow-sm p-8 sm:p-10">
                     {/* Encabezado móvil de marca */}
                     <div className="flex lg:hidden items-center gap-2.5 mb-6">
-                        <div className="w-8 h-8 rounded-lg bg-[#171717] text-[#F5C518] font-extrabold text-xs flex items-center justify-center">
-                            MYD
-                        </div>
+                        <BrandMark className="size-8" />
                         <span className="text-sm font-bold text-[#171717]">MYD CONTROL</span>
                     </div>
 

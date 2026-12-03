@@ -71,19 +71,20 @@ export const driveStorage = (db: Firestore, uid: string, token: string, accountI
         });
     };
 
-    const put = async (key: string, metadata: Record<string, unknown>, pdf?: Buffer, obsoleteId?: string): Promise<string> => {
+    const put = async (key: string, metadata: Record<string, unknown>, file?: Buffer, obsoleteId?: string): Promise<string> => {
         const id = await reservedId(key, obsoleteId);
-        const base = (pdf ? uploadApi : api) + '/files';
-        const params = new URLSearchParams({ fields: 'id', ...(pdf && { uploadType: 'multipart' }) });
+        const label = metadata.mimeType === 'application/pdf' ? 'el PDF' : 'el archivo';
+        const base = (file ? uploadApi : api) + '/files';
+        const params = new URLSearchParams({ fields: 'id', ...(file && { uploadType: 'multipart' }) });
         const request = (method: 'POST' | 'PATCH', suffix: string, data: Record<string, unknown>) => {
             const url = base + suffix + '?' + params;
-            if (!pdf) return driveRequest(token, url, {
+            if (!file) return driveRequest(token, url, {
                 method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
             });
             const boundary = 'myd_' + nonce();
             const body = Buffer.concat([
                 Buffer.from('--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(data)),
-                Buffer.from('\r\n--' + boundary + '\r\nContent-Type: application/pdf\r\n\r\n'), pdf,
+                Buffer.from('\r\n--' + boundary + '\r\nContent-Type: ' + metadata.mimeType + '\r\n\r\n'), file,
                 Buffer.from('\r\n--' + boundary + '--\r\n'),
             ]);
             return driveRequest(token, url, {
@@ -96,8 +97,8 @@ export const driveStorage = (db: Firestore, uid: string, token: string, accountI
             const destination = Array.isArray(metadata.parents) ? metadata.parents[0] : undefined;
             if (typeof destination === 'string') {
                 const info = await driveRequest(token, api + '/files' + suffix + '?fields=parents');
-                if (!obsoleteId && info.status === 404) return put(key, metadata, pdf, id);
-                await requireDriveSuccess(info, pdf ? 'consultar la carpeta del PDF' : 'consultar la ubicación de la carpeta');
+                if (!obsoleteId && info.status === 404) return put(key, metadata, file, id);
+                await requireDriveSuccess(info, file ? 'consultar el destino de ' + label : 'consultar la ubicación de la carpeta');
                 const { parents } = await info.json() as { parents?: string[] };
                 if (!parents?.includes(destination)) {
                     params.set('addParents', destination);
@@ -105,10 +106,10 @@ export const driveStorage = (db: Firestore, uid: string, token: string, accountI
                 }
             }
             const updated = await request('PATCH', suffix, { name: metadata.name, trashed: false });
-            if (!obsoleteId && updated.status === 404) return put(key, metadata, pdf, id);
-            await requireDriveSuccess(updated, pdf ? 'actualizar el PDF' : 'actualizar la carpeta');
+            if (!obsoleteId && updated.status === 404) return put(key, metadata, file, id);
+            await requireDriveSuccess(updated, file ? 'actualizar ' + label : 'actualizar la carpeta');
         } else {
-            await requireDriveSuccess(created, pdf ? 'subir el PDF' : 'crear la carpeta');
+            await requireDriveSuccess(created, file ? 'subir ' + label : 'crear la carpeta');
         }
         return id;
     };
@@ -116,6 +117,7 @@ export const driveStorage = (db: Firestore, uid: string, token: string, accountI
         folder: (key: string, name: string, parent?: string) => put(key, {
             name, mimeType: folderMimeType, ...(parent && { parents: [parent] }),
         }),
+        file: (key: string, name: string, parent: string, content: Buffer, mimeType: string) => put(key, { name, mimeType, parents: [parent] }, content),
         pdf: (key: string, name: string, parent: string, pdf: Buffer) => put(key, {
             name, mimeType: 'application/pdf', parents: [parent],
         }, pdf),

@@ -1,5 +1,5 @@
-import type { AttendanceDay, BudgetItem, PayrollEntry, PayrollRecord, WeeklyJournal } from '../types';
-import { settlePayroll } from './calculations';
+import type { AttendanceDay, BudgetItem, PayrollEntry, PayrollRecord, WeeklyJournal } from '../types/index.js';
+import { settlePayroll } from './calculations.js';
 
 export const todayInArgentina = () =>
     new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());

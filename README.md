@@ -65,3 +65,13 @@ El servidor usa Node.js 24 y el proyecto indicado en `VITE_FIREBASE_PROJECT_ID`.
 Después de desplegar, Sergio autoriza su cuenta desde **Configuración → Conectar mi Google Calendar**. Las tareas pendientes con fecha que estén sin asignar o asignadas a su ficha **Propietario** generan eventos a las 09:00 de Argentina y un aviso 30 minutos antes. Las modificaciones de las tareas se reflejan en el calendario al sincronizar. Los avisos de eventos ya sincronizados los entrega Google Calendar aun con MyD Control cerrado.
 
 Para archivar PDF, Sergio elige **Conectar Google Drive** en **Configuración**. Los presupuestos actualizan el mismo archivo al volver a guardarse. Los cierres se guardan como entradas separadas en la carpeta **Informes y Cierres**.
+
+### Carga desde WhatsApp
+
+1. En una app de **Meta for Developers** con WhatsApp Business Cloud API, agregá el número que va a atender el bot. En Vercel → Environment Variables → Production, cargá `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` (con permiso para enviar mensajes desde ese número), `WHATSAPP_APP_SECRET` y un valor aleatorio propio en `WHATSAPP_VERIFY_TOKEN`. Cargá el número del bot en formato internacional en `WHATSAPP_PUBLIC_NUMBER` para habilitar el enlace directo. Conservá la configuración de Firebase Admin y de Google Drive de la app.
+2. Volvé a desplegar producción. En la configuración del webhook de Meta, usá `https://myd-control.vercel.app/api/whatsapp/webhook` y el mismo token de verificación. Suscribí el campo `messages`. Si usás el número de prueba de Meta, agregá el número de Sergio como destinatario autorizado en ese entorno.
+3. En la web, abrí **Configuración → WhatsApp → Vincular mi número** desde la cuenta administradora. Mandá el código de un solo uso desde el número personal autorizado y escribí **menú**. Podés revocar el número desde esa misma sección.
+
+Los datos se guardan en la misma cuenta de MYD Control y se consultan desde la web. Los presupuestos, informes, cierres y adjuntos requieren una cuenta de Google Drive conectada. Los PDF y las fotos que ya existen se suben por separado en **Documentos → Archivos**. Alojan una copia privada en Drive. El bot admite PDF, JPEG y PNG de hasta 10 MB. El token de acceso de servidor y el secreto de la app se configuran únicamente en Vercel.
+
+Se puede activar una política TTL de Firestore en el campo `expiresAt` de los grupos `whatsappDrafts`, `whatsappLinkCodes` y `whatsappReceipts` para eliminar registros temporales vencidos. Los códigos y borradores se validan por vencimiento en el servidor aunque la política todavía no esté habilitada.

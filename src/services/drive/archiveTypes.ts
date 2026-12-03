@@ -12,7 +12,7 @@ export interface ArchivedBudget {
 
 export interface ArchivedDocument {
     id: string;
-    kind: 'budget' | 'technical' | 'company';
+    kind: 'budget' | 'technical' | 'company' | 'upload';
     name: string;
     url: string;
     createdAt: string;

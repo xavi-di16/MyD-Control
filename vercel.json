@@ -1,6 +1,10 @@
 {
   "functions": {
     "api/calendar/google.ts": { "maxDuration": 60 },
+    "api/whatsapp/webhook.ts": {
+      "maxDuration": 120,
+      "includeFiles": "{public/plantillas/**,node_modules/@sparticuz/chromium/bin/**}"
+    },
     "api/documents/google.ts": {
       "maxDuration": 60,
       "includeFiles": "{public/plantillas/**,node_modules/@sparticuz/chromium/bin/**}"

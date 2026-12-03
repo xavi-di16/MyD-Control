@@ -1,6 +1,7 @@
 // src/components/layout/MainLayout.tsx
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, Link } from 'react-router-dom';
+import { BrandMark } from '../brand/BrandMark';
 import { useAuth } from '../../contexts/AuthContext';
 import { OnboardingTour } from '../../onboarding/OnboardingTour';
 import { houseUnderConstruction } from '../../pages/works/workStatus';
@@ -149,9 +150,7 @@ export const MainLayout: React.FC<{ synchronized: boolean }> = ({ synchronized }
                 <div>
                     <div className="h-16 px-5 flex items-center justify-between border-b border-[#252525]">
                         <Link to="/" className="flex items-center gap-3 group" onClick={() => setMobileMenuOpen(false)}>
-                            <div className="w-9 h-9 rounded-lg bg-[#F5C518] text-[#171717] font-extrabold text-sm flex items-center justify-center tracking-tighter shadow-xs group-hover:bg-[#E0AD00] transition">
-                                MYD
-                            </div>
+                            <BrandMark className="size-9" />
                             <div>
                                 <div className="flex items-center gap-1.5">
                                     <span className="text-sm font-bold tracking-tight text-white">MYD CONTROL</span>
