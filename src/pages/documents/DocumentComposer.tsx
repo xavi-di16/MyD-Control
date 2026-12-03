@@ -10,7 +10,6 @@ import { groupWorkSites } from '../../utils/workSites';
 import { summaryPeriodLabel, type ReportingPeriod } from '../../utils/companySummary';
 import type { ArchivedBudget } from '../../services/drive/archiveTypes';
 import { driveAction } from '../../services/drive/driveService';
-import { DriveConnection } from './DriveConnection';
 import { renderLegacyDocument, type PrintDraft, type PrintSection } from './legacyPrintDocument';
 
 const input = 'w-full min-w-0 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-base';
@@ -35,11 +34,11 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
     const budget = kind === 'budget';
     const technical = reportContext === 'budget';
     const company = reportContext === 'company';
-    const storageKey = 'myd-drive-draft/' + user?.uid + '/' + (budget ? 'budget' : 'company');
+    const storageKey = 'myd-drive-draft/' + user?.uid + '/' + (budget ? 'budget' : company ? 'company' : technical ? 'technical' : 'report');
     const [restored] = useState(() => {
         try {
             return params.has('drive') && window.sessionStorage.getItem(storageKey)
-                ? JSON.parse(window.sessionStorage.getItem(storageKey)!) as { draft: PrintDraft; state?: typeof routeState; reportId?: string }
+                ? JSON.parse(window.sessionStorage.getItem(storageKey)!) as { draft: PrintDraft; state?: typeof routeState; reportId?: string; standaloneName?: string }
                 : undefined;
         } catch {
             return undefined;
@@ -47,17 +46,22 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
     });
     const state = routeState ?? restored?.state;
     const period: ReportingPeriod | undefined = state?.period;
-    const [reportId] = useState(() => restored?.reportId || (company ? crypto.randomUUID() : ''));
+    const [reportId] = useState(() => restored?.reportId || crypto.randomUUID());
     const preferredWork: string = params.get('work') ?? state?.workId ?? '';
     const editSavedBudget = state?.editSavedBudget === true;
     const [works, setWorks] = useState<Work[]>([]);
     const [items, setItems] = useState<BudgetItem[]>([]);
     const [workId, setWorkId] = useState(preferredWork);
+    const [standaloneName, setStandaloneName] = useState(restored?.standaloneName ?? '');
     const [error, setError] = useState('');
     const [ready, setReady] = useState(false);
     const [saving, setSaving] = useState(false);
     const [archiving, setArchiving] = useState(false);
-    const [archiveError, setArchiveError] = useState('');
+    const [archiveError, setArchiveError] = useState(() => {
+        const result = params.get('drive');
+        if (result === 'permission') return 'Google Drive necesita permiso para guardar archivos. Volvé a autorizar desde Configuración.';
+        return result === 'error' ? 'Google Drive no pudo autorizar la conexión.' : '';
+    });
     const [archiveUrl, setArchiveUrl] = useState('');
     const [storedBudget, setStoredBudget] = useState<{ record: ArchivedBudget; draft: PrintDraft } | null>();
     const archiveBusy = useRef(false);
@@ -180,7 +184,11 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
     };
 
     const savePdf = async () => {
-        if (!user || archiveBusy.current || (!company && !selectedWork) || (company && !period)) return;
+        if (!user || archiveBusy.current || (workId && !selectedWork) || (company && !period)) return;
+        if (budget && !workId && !standaloneName.trim()) {
+            setArchiveError('Ingresá el nombre de la obra para guardar el presupuesto.');
+            return;
+        }
         archiveBusy.current = true;
         setArchiving(true);
         setArchiveError('');
@@ -189,11 +197,15 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
                 const { report } = await driveAction(user, 'save-report', { id: reportId, period, observations: state?.observations ?? '' });
                 if (!report) throw new Error('No pudimos confirmar el cierre guardado.');
                 setArchiveUrl(report.url);
-            } else {
-                const { budget: record } = await driveAction(user, 'save-budget', { workId, draft });
+            } else if (budget) {
+                const { budget: record } = await driveAction(user, 'save-budget', { id: reportId, workId, workName: standaloneName, draft });
                 if (!record) throw new Error('No pudimos confirmar el presupuesto guardado.');
-                setStoredBudget({ record, draft });
+                if (workId) setStoredBudget({ record, draft });
                 setArchiveUrl(record.url);
+            } else {
+                const { technicalReport } = await driveAction(user, 'save-technical-report', { id: reportId, workId, draft });
+                if (!technicalReport) throw new Error('No pudimos confirmar el informe guardado.');
+                setArchiveUrl(technicalReport.url);
             }
         } catch (err) {
             setArchiveError(err instanceof Error ? err.message : 'No se pudo guardar el PDF.');
@@ -226,9 +238,9 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
 
     const template = budget ? 'presupuesto' : 'informe';
     const workQuery = workId ? '?work=' + encodeURIComponent(workId) : '';
-    const archiveMode = company || (budget && !!workId);
     const currentBudget = storedBudget?.record.workId === workId ? storedBudget : undefined;
-    const driveReturn = company ? '/reports/document' : '/documents/budget' + workQuery;
+    const driveReturn = company ? '/reports/document'
+        : '/documents/' + (budget ? 'budget' : technical ? 'technical-report' : 'report') + workQuery;
     const returnWorkId: string | undefined = state?.returnWorkId;
     const from = technical ? '/documents/budget' + workQuery : company ? '/reports'
         : returnWorkId ? '/works/' + encodeURIComponent(returnWorkId) : '/documents';
@@ -240,25 +252,26 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
             <section className="space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6">
                 <header className="flex flex-wrap items-center justify-between gap-3">
                     <h1 className="text-2xl font-bold">{budget ? 'Presupuesto para el cliente' : company ? 'Informe de la empresa' : technical ? 'Informe técnico del presupuesto' : 'Informe técnico'}</h1>
-                    {archiveMode ? <button type="button" disabled={archiving || saving || (company ? !period || !!archiveUrl : !selectedWork || (editSavedBudget && storedBudget === undefined))}
+                    <button type="button" disabled={archiving || saving || (company ? !period || !!archiveUrl : !!workId && (!selectedWork || (editSavedBudget && storedBudget === undefined)))}
                         className="min-h-11 rounded-lg bg-[#F5C518] px-4 text-sm font-bold disabled:opacity-50" onClick={() => void savePdf()}>
-                        {archiving ? 'Guardando PDF…' : company ? 'Guardar cierre PDF' : 'Guardar presupuesto PDF'}
-                    </button> : <button type="button" disabled={!ready} className="min-h-11 rounded-lg bg-[#F5C518] px-4 text-sm font-bold disabled:opacity-50"
-                        onClick={() => {
-                            const preview = frame.current;
-                            if (!preview?.contentDocument) return;
-                            renderLegacyDocument(preview.contentDocument, draft, kind);
-                            preview.contentWindow?.print();
-                        }}>
-                        Imprimir / Guardar PDF
-                    </button>}
+                        {archiving ? 'Guardando PDF…' : company ? 'Guardar cierre PDF' : budget ? 'Guardar presupuesto PDF' : 'Guardar informe PDF'}
+                    </button>
                 </header>
-                {archiveMode && user && <DriveConnection user={user} returnTo={driveReturn}
-                    beforeConnect={() => window.sessionStorage.setItem(storageKey, JSON.stringify({ draft, state, reportId }))} />}
                 {company && !period && <p className="text-sm text-[#525866]">Elegí las fechas en Informes y Cierres para preparar el PDF.</p>}
-                {archiveError && <p role="alert" className="text-sm text-red-700">{archiveError}</p>}
+                {archiveError && <div role="alert" className="space-y-1 text-sm text-red-700">
+                    <p>{archiveError}</p>
+                    {archiveError.includes('Drive') && <Link to="/settings#google-drive" state={{ returnTo: driveReturn }}
+                        className="font-bold underline" onClick={(event) => {
+                            try {
+                                window.sessionStorage.setItem(storageKey, JSON.stringify({ draft, state, reportId, standaloneName }));
+                            } catch {
+                                event.preventDefault();
+                                setArchiveError('No se pudo conservar el borrador. Abrí Configuración en otra pestaña para conectar Drive.');
+                            }
+                        }}>Configurar Google Drive</Link>}
+                </div>}
                 {archiveUrl && <p role="status" className="text-sm text-green-800">
-                    {company ? 'Cierre guardado en Drive y agregado al historial. ' : 'Presupuesto guardado en Drive y vinculado al trabajo. '}
+                    {company ? 'Cierre guardado en Drive y agregado al historial. ' : budget ? 'Presupuesto guardado en Drive. ' : 'Informe técnico guardado en Drive. '}
                     <a href={archiveUrl} target="_blank" rel="noreferrer" className="font-bold underline">Abrir PDF</a>
                 </p>}
                 {currentBudget && !archiveUrl && <div className="flex flex-wrap items-center gap-3">
@@ -286,6 +299,10 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
                         Usar ítems ya registrados
                     </button>}
                 </div>}
+                {budget && !workId && <label className={label}>Nombre de la obra
+                    <input className={input} value={standaloneName} maxLength={200} disabled={archiving}
+                        onChange={(event) => setStandaloneName(event.target.value)} />
+                </label>}
                 <div className="grid gap-3 sm:grid-cols-2">
                     {([
                         ['number', 'Número'], ['date', 'Fecha de emisión'], ['client', 'Cliente'], ['detail', 'Detalle / Dirección'],

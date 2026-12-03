@@ -14,7 +14,6 @@ import { sendTasksSummaryEmail } from '../../services/email/emailService';
 import { companySummary, summaryPeriodLabel, summaryReportText } from '../../utils/companySummary';
 import { driveAction } from '../../services/drive/driveService';
 import type { ArchivedReport } from '../../services/drive/archiveTypes';
-import { DriveConnection } from '../documents/DriveConnection';
 
 export const ReportsPage: React.FC = () => {
     const { user } = useAuth();
@@ -136,7 +135,6 @@ export const ReportsPage: React.FC = () => {
                 </div>
             </div>
 
-            {user && <DriveConnection user={user} returnTo="/reports" />}
             <section className="rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6" aria-labelledby="report-history-heading">
                 <h2 id="report-history-heading" className="text-lg font-bold">Historial de avances</h2>
                 {historyError && <p role="alert" className="mt-2 text-sm text-red-700">{historyError}</p>}

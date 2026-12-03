@@ -15,6 +15,7 @@
     { "source": "/finance/:path*", "destination": "/index.html" },
     { "source": "/documents/:path*", "destination": "/index.html" },
     { "source": "/budgets/:path*", "destination": "/index.html" },
-    { "source": "/reports/:path*", "destination": "/index.html" }
+    { "source": "/reports/:path*", "destination": "/index.html" },
+    { "source": "/settings", "destination": "/index.html" }
   ]
 }

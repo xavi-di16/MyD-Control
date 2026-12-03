@@ -14,6 +14,7 @@ import { ReportsPage } from './pages/reports/ReportsPage';
 import { EmployeeEnrollmentPage } from './pages/auth/EmployeeEnrollmentPage';
 import { DocumentComposer } from './pages/documents/DocumentComposer';
 import { DocumentsPage } from './pages/documents/DocumentsPage';
+import { SettingsPage } from './pages/settings/SettingsPage';
 
 const DocumentRedirect = ({ pathname }: { pathname: string }) => {
   const { search, state } = useLocation();
@@ -52,6 +53,7 @@ export const App: React.FC = () => {
             <Route path="budgets/technical-report" element={<DocumentRedirect pathname="/documents/technical-report" />} />
             <Route path="reports" element={<ReportsPage />} />
             <Route path="reports/document" element={<DocumentComposer key="company" kind="report" reportContext="company" />} />
+            <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

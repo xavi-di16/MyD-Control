@@ -4,6 +4,7 @@ import { NavLink, Outlet, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { OnboardingTour } from '../../onboarding/OnboardingTour';
 import { houseUnderConstruction } from '../../pages/works/workStatus';
+import { useGoogleCalendar } from '../../hooks/useGoogleCalendar';
 
 interface NavItem {
     to: string;
@@ -13,8 +14,9 @@ interface NavItem {
     icon: React.ReactNode;
 }
 
-export const MainLayout: React.FC = () => {
+export const MainLayout: React.FC<{ synchronized: boolean }> = ({ synchronized }) => {
     const { user, logout } = useAuth();
+    const calendar = useGoogleCalendar(user);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [tourOpen, setTourOpen] = useState(false);
     const [highlightedRoute, setHighlightedRoute] = useState<string | null>(null);
@@ -110,6 +112,16 @@ export const MainLayout: React.FC = () => {
                 </svg>
             ),
         },
+        {
+            to: '/settings',
+            label: 'Configuración',
+            shortDesc: 'Apariencia y conexiones',
+            icon: (
+                <svg className="size-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 17h16M8 4v6m8 4v6" />
+                </svg>
+            ),
+        },
     ];
 
     const currentSection =
@@ -131,7 +143,7 @@ export const MainLayout: React.FC = () => {
 
             {/* Barra lateral corporativa (Sidebar) */}
             <aside
-                className={`fixed lg:static inset-y-0 left-0 z-50 w-68 bg-[#171717] text-white flex flex-col justify-between shrink-0 transition-transform duration-200 ease-in-out ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+                className={`fixed lg:static inset-y-0 left-0 z-50 w-68 overflow-y-auto bg-[#171717] text-white flex flex-col justify-between shrink-0 transition-transform duration-200 ease-in-out ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
                     }`}
             >
                 <div>
@@ -282,13 +294,6 @@ export const MainLayout: React.FC = () => {
                             <span className="hidden sm:inline">Guía rápida</span>
                         </button>
 
-                        <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F5F6F8] border border-[#E5E7EB]">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                            <span className="text-[11px] font-medium text-[#171717]">
-                                Sincronización Activa
-                            </span>
-                        </div>
-
                         <div className="hidden sm:flex items-center gap-2">
                             <Link
                                 to="/finance"
@@ -307,7 +312,7 @@ export const MainLayout: React.FC = () => {
                 </header>
 
                 <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-                    <Outlet />
+                    <Outlet context={{ calendar, synchronized }} />
                 </main>
             </div>
 

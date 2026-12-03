@@ -1,6 +1,6 @@
 import type { User } from 'firebase/auth';
 import type { PrintDraft } from '../../pages/documents/legacyPrintDocument';
-import type { ArchivedBudget, ArchivedReport } from './archiveTypes';
+import type { ArchivedBudget, ArchivedDocument, ArchivedReport } from './archiveTypes';
 
 interface DriveResponse {
     error?: string;
@@ -12,6 +12,8 @@ interface DriveResponse {
     budgets?: ArchivedBudget[];
     report?: ArchivedReport;
     history?: ArchivedReport[];
+    documents?: ArchivedDocument[];
+    technicalReport?: ArchivedDocument;
 }
 
 export const driveAction = async (user: User, action: string, data: Record<string, unknown> = {}, signal?: AbortSignal) => {

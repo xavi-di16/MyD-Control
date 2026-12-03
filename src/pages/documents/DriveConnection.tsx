@@ -5,7 +5,7 @@ import { driveAction } from '../../services/drive/driveService';
 
 type Connection = { connected: boolean; email?: string };
 
-export const DriveConnection = ({ user, returnTo, beforeConnect }: { user: User; returnTo: string; beforeConnect?: () => void }) => {
+export const DriveConnection = ({ user, returnTo }: { user: User; returnTo: string }) => {
     const [params] = useSearchParams();
     const [connection, setConnection] = useState<Connection>();
     const [message, setMessage] = useState(() => {
@@ -39,7 +39,6 @@ export const DriveConnection = ({ user, returnTo, beforeConnect }: { user: User;
             } else {
                 const { url } = await driveAction(user, 'connect', { returnTo });
                 if (!url) throw new Error('No pudimos iniciar la autorización de Google Drive.');
-                beforeConnect?.();
                 window.location.assign(url);
             }
         } catch (error) {
@@ -53,7 +52,7 @@ export const DriveConnection = ({ user, returnTo, beforeConnect }: { user: User;
     return (
         <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-white p-3" aria-label="Google Drive">
             <div>
-                <h2 className="text-sm font-bold">Google Drive</h2>
+                <h3 className="text-sm font-bold">Google Drive</h3>
                 <p role="status" className="text-sm text-[#525866]">
                     {message || (checking ? 'Verificando conexión…' : connection?.connected
                         ? 'Conectado' + (connection.email ? ' · ' + connection.email : '') : 'Conectá tu cuenta para archivar los PDF.')}

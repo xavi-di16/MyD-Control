@@ -18,7 +18,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!dependencies) return res.status(503).json({ error: 'La función de Google Drive no pudo iniciar. Revisá el registro del despliegue.' });
     const [
         { ApiError, apiBody, apiFailure, businessSession, firebaseAdmin },
-        { archiveBudget, archiveReport, budgetCollection, reportCollection, validDocumentId },
+        { archiveBudget, archiveReport, archiveTechnicalReport, budgetCollection, listArchivedDocuments, reportCollection, validDocumentId },
         { driveAccount, driveScope, driveStorage },
         { createGoogleConsent, finishGoogleConsent, googleAccessToken, googleConfig, GoogleScopeError, requireGoogleScope },
     ] = dependencies;
@@ -30,10 +30,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             const config = googleConfig('Drive');
             const params = new URL(req.url ?? '/', config.redirectUri).searchParams;
             if (!params.has('state')) return res.status(400).json({ error: 'Falta la autorización de Google Drive.' });
-            let redirect = new URL('/documents', config.redirectUri);
+            let redirect = new URL('/settings', config.redirectUri);
             try {
                 const { uid, accessToken, settings, returnTo, scope } = await finishGoogleConsent(db, config, states, params.get('state') ?? '', params.get('code') ?? '');
-                redirect = new URL(returnTo || '/documents', config.redirectUri);
+                redirect = new URL(returnTo || '/settings', config.redirectUri);
                 requireGoogleScope(scope, driveScope);
                 const account = await driveAccount(accessToken);
                 await db.collection('driveConnections').doc(uid).set({ ...settings, ...account });
@@ -62,11 +62,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             return res.status(200).json({ history: snapshot.docs.map((report) => report.data()) });
         }
 
+        if (action === 'library') return res.status(200).json({ documents: await listArchivedDocuments(db, uid) });
+
         const config = googleConfig('Drive');
         const connection = db.collection('driveConnections').doc(uid);
         if (action === 'connect') {
             const path = typeof body.returnTo === 'string' ? body.returnTo : '';
-            const returnTo = /^\/(?:documents(?:\/budget(?:\?work=[\w-]{1,128})?)?|reports(?:\/document)?)$/.test(path) ? path : '/documents';
+            const returnTo = /^\/(?:settings|documents(?:\/(?:budget|report|technical-report)(?:\?work=[\w-]{1,128})?)?|reports(?:\/document)?)$/.test(path) ? path : '/settings';
             const url = await createGoogleConsent(db, uid, config, states, driveScope, returnTo);
             return res.status(200).json({ url });
         }
@@ -76,11 +78,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
         const saved = (await connection.get()).data() as (GoogleSettings & { accountId: string; accountEmail: string }) | undefined;
         if (action === 'state') return res.status(200).json({ connected: !!saved, accountEmail: saved?.accountEmail ?? '' });
-        if (action !== 'save-budget' && action !== 'save-report') return res.status(400).json({ error: 'Acción inválida.' });
+        if (action !== 'save-budget' && action !== 'save-report' && action !== 'save-technical-report') return res.status(400).json({ error: 'Acción inválida.' });
         if (!saved) throw new ApiError('Conectá Google Drive para guardar el PDF.', 409);
         const token = await googleAccessToken(config, saved, driveScope);
         const drive = driveStorage(db, uid, token, saved.accountId);
         if (action === 'save-budget') return res.status(200).json({ budget: await archiveBudget(db, uid, drive, body) });
+        if (action === 'save-technical-report') return res.status(200).json({ technicalReport: await archiveTechnicalReport(db, uid, drive, body) });
         return res.status(200).json({ report: await archiveReport(db, uid, drive, body) });
     } catch (error) {
         return apiFailure(res, error, 'No se pudo completar el guardado o la consulta de documentos. Volvé a intentar.');

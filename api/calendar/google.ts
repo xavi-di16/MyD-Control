@@ -28,7 +28,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (req.method === 'GET') {
             const params = new URL(req.url ?? '/', config.redirectUri).searchParams;
             if (!params.has('state')) return res.status(400).json({ error: 'Falta la autorización de Google Calendar.' });
-            const redirect = new URL('/tasks', config.redirectUri);
+            const redirect = new URL('/settings#google-calendar', config.redirectUri);
             try {
                 const { uid, settings } = await finishGoogleConsent(db, config, states, params.get('state') ?? '', params.get('code') ?? '');
                 await db.collection('calendarConnections').doc(uid).set(settings);

@@ -5,6 +5,20 @@ export interface ArchivedBudget {
     name: string;
     url: string;
     updatedAt: string;
+    createdAt?: string;
+    client?: string;
+    workName?: string;
+}
+
+export interface ArchivedDocument {
+    id: string;
+    kind: 'budget' | 'technical' | 'company';
+    name: string;
+    url: string;
+    createdAt: string;
+    client: string;
+    workName: string;
+    number?: string;
 }
 
 export interface ArchivedReport {

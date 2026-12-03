@@ -15,15 +15,16 @@ const AccountLayout = ({ uid }: { uid: string }) => {
     const { logout } = useAuth();
     const [profile, setProfile] = useState<EmployeeProfile | null>();
     const [error, setError] = useState(false);
+    const [synchronized, setSynchronized] = useState(false);
 
-    useEffect(() => watchEmployeeProfile(uid, setProfile, () => setError(true)), [uid]);
+    useEffect(() => watchEmployeeProfile(uid, setProfile, () => setError(true), setSynchronized), [uid]);
 
     if (error) return <main className="mx-auto max-w-lg p-6">
         <p role="alert">No se pudo comprobar el perfil. Verificá la conexión y las reglas de Firestore.</p>
         <button type="button" className="mt-4 font-bold" onClick={() => void logout()}>Cerrar sesión</button>
     </main>;
     if (profile === undefined) return <p role="status" className="p-6">Verificando perfil…</p>;
-    if (!profile) return <MainLayout />;
+    if (!profile) return <MainLayout synchronized={synchronized} />;
     if (pathname !== '/tasks') return <Navigate to="/tasks" replace />;
     return <EmployeeTasksPage profile={profile} />;
 };

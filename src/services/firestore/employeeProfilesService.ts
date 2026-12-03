@@ -17,8 +17,10 @@ interface EmployeeInvitation {
     claimedBy: string;
 }
 
-export const watchEmployeeProfile = (uid: string, onData: (profile: EmployeeProfile | null) => void, onError: (error: Error) => void) =>
+export const watchEmployeeProfile = (uid: string, onData: (profile: EmployeeProfile | null) => void, onError: (error: Error) => void,
+    onSynchronization?: (active: boolean) => void) =>
     onSnapshot(doc(db, 'employeeProfiles', uid), { includeMetadataChanges: true }, (snapshot) => {
+        onSynchronization?.(!snapshot.metadata.fromCache);
         if (snapshot.metadata.fromCache && !snapshot.exists()) return;
         onData(snapshot.exists() ? snapshot.data() as EmployeeProfile : null);
     }, onError);

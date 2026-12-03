@@ -58,3 +58,62 @@
 ::-webkit-scrollbar-thumb:hover {
     background: #9CA3AF;
 }
+:root[data-theme='dark'] {
+    color-scheme: dark;
+    --myd-bg: #16191E;
+    --myd-surface: #22262E;
+    --myd-text: #F1F3F6;
+    --myd-text-muted: #B5BCC9;
+    --myd-border: #3C4452;
+    --myd-hover: #313846;
+}
+
+[data-theme='dark'] :is(.bg-white, .bg-white\/80, .bg-\[\#E9EDF0\]) {
+    background-color: var(--myd-surface);
+}
+
+[data-theme='dark'] :is(.bg-\[\#F5F6F8\], .bg-neutral-100) {
+    background-color: var(--myd-bg);
+}
+
+[data-theme='dark'] :is(.bg-\[\#E5E7EB\], .bg-neutral-200,
+    .hover\:bg-\[\#F5F6F8\]:hover, .hover\:bg-\[\#F5F6F8\]\/60:hover,
+    .hover\:bg-neutral-200:hover, .hover\:bg-neutral-200\/80:hover) {
+    background-color: var(--myd-hover);
+}
+
+[data-theme='dark'] :is(.border-\[\#E5E7EB\], .border-\[\#DDE0E5\], .border-neutral-200, .border-neutral-300,
+    .divide-\[\#E5E7EB\] > :not(:last-child)) {
+    border-color: var(--myd-border);
+}
+
+[data-theme='dark'] :is(.text-\[\#171717\], .hover\:text-\[\#171717\]:hover, .text-neutral-700) {
+    color: var(--myd-text);
+}
+
+[data-theme='dark'] :is(.text-\[\#717784\], .text-\[\#525866\], .text-neutral-500) {
+    color: var(--myd-text-muted);
+}
+
+[data-theme='dark'] .placeholder\:text-\[\#717784\]::placeholder { color: var(--myd-text-muted); }
+
+[data-theme='dark'] :is(.bg-\[\#F5C518\], .bg-\[\#FFF3BF\]) {
+    color: var(--myd-black);
+}
+
+[data-theme='dark'] :is(.bg-amber-50, .bg-\[\#FFFBEB\], .bg-\[\#FFF8DE\], .bg-\[\#FEF3C7\], .aria-pressed\:bg-\[\#FEF3C7\][aria-pressed='true']) {
+    background-color: #3A2E19;
+}
+
+[data-theme='dark'] :is(.text-amber-700, .text-amber-800, .text-\[\#78350F\]) { color: #FCD68D; }
+[data-theme='dark'] :is(.border-amber-200, .border-\[\#FDE68A\]) { border-color: #6F5329; }
+[data-theme='dark'] :is(.bg-red-50, .bg-red-100) { background-color: #3C242D; }
+[data-theme='dark'] :is(.text-red-600, .text-red-700, .text-red-800, .hover\:text-red-800:hover) { color: #FDA4AF; }
+[data-theme='dark'] .border-red-200 { border-color: #774150; }
+[data-theme='dark'] :is(.bg-emerald-50, .bg-green-50) { background-color: #183A33; }
+[data-theme='dark'] :is(.text-emerald-700, .text-emerald-800, .text-green-800) { color: #86EFAC; }
+[data-theme='dark'] .border-emerald-200 { border-color: #386759; }
+
+[data-theme='dark'] ::-webkit-scrollbar-track { background: var(--myd-bg); }
+[data-theme='dark'] ::-webkit-scrollbar-thumb { background: #505A6B; }
+[data-theme='dark'] ::-webkit-scrollbar-thumb:hover { background: #6A768B; }

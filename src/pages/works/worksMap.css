@@ -42,3 +42,13 @@
     width: 15px;
     height: 15px;
 }
+
+[data-theme='dark'] :is(.leaflet-bar a, .leaflet-tooltip, .leaflet-control-attribution) {
+    background-color: var(--myd-surface);
+    border-color: var(--myd-border);
+    color: var(--myd-text);
+}
+
+[data-theme='dark'] .leaflet-control-attribution a {
+    color: #9EC5FF;
+}
