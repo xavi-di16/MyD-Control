@@ -6,15 +6,15 @@ Usar la identidad visual de MYD Control en el acceso a la aplicación, la pesta�
 
 ## Funcionamiento
 
-La referencia es el logo propuesto en el chat de desarrollo: fondo negro, marco amarillo redondeado, techo amarillo, letras grandes «MYD» y una franja con la palabra «CONTROL». Usar la composición completa en la pantalla de inicio de sesión. Para tamaños reducidos, preparar una variante cuadrada con el techo y «MYD», con suficiente margen para el recorte del sistema.
+El diseño adjunto por el cliente se adaptó para esta entrega con el fondo negro, el marco amarillo redondeado, el techo y las letras «MYD». La composición aprobada omite la franja inferior. El inicio de sesión usa la variante grande y los íconos mantienen un margen para el recorte del sistema.
 
 ## Superficies y archivos
 
 | Superficie | Variante | Punto de integración |
 | --- | --- | --- |
 | Inicio de sesión | Logo completo | Revisar los usos de `BrandMark` en `src/pages/auth/LoginPage.tsx` y su componente compartido |
-| Pestaña del navegador | Ícono simplificado | `public/favicon.svg` y referencia en `index.html` |
-| Acceso directo en el celular | Ícono simplificado con margen | Agregar el recurso para la pantalla de inicio y verificar qué formato requiere cada navegador contemplado |
+| Pestaña del navegador | Ícono simplificado | `public/brand/favicon.png` e `index.html` |
+| Acceso directo en el celular | Ícono simplificado con margen | `manifest.webmanifest`, íconos PNG y `apple-touch-icon` |
 
 El ícono móvil está pensado para un acceso directo web. La incorporación de un manifiesto, si hace falta para anunciar los íconos, no implica agregar funciones sin conexión.
 
@@ -36,7 +36,7 @@ Inicio de sesión         Pestaña / acceso directo
 ┌──────────────┐         ┌───────┐
 │    /\/\      │         │  /\   │
 │     MYD      │         │  MYD  │
-│   CONTROL    │         └───────┘
+│              │         └───────┘
 └──────────────┘
 ```
 
@@ -48,7 +48,7 @@ Inicio de sesión         Pestaña / acceso directo
 
 ## Requisitos de implementación
 
-1. Conseguir el archivo fuente del logo compartido y preparar las dos variantes a partir de esa referencia. La imagen original vive en el chat y queda pendiente adjuntarla al trabajo de implementación.
+1. Usar la imagen adjunta compartida por el cliente para preparar el logo y sus variantes.
 2. Mantener proporciones, contraste y márgenes. Probar el favicon a 16 y 32 píxeles y ajustar el dibujo si los detalles se pierden.
 3. Reutilizar los puntos de integración existentes y revisar los otros usos del componente de marca antes de cambiarlo. Cuando el logo aparezca junto a un texto equivalente, usar un atributo alternativo vacío para evitar la repetición en lectores de pantalla.
 4. Confirmar los tamaños, formatos y referencias para los navegadores móviles que se validen.
@@ -65,3 +65,4 @@ Inicio de sesión         Pestaña / acceso directo
 | Versión | Fecha | Estado |
 | --- | --- | --- |
 | 0.1 | 2026-12-06 | Especificación inicial para revisión e implementación |
+| 0.2 | 2026-12-09 | Logo adjunto adaptado e integrado en el acceso y los íconos |

@@ -115,8 +115,19 @@ Los importes de la maqueta son ficticios. El saldo del ejemplo parte de cero y n
 - Los movimientos anteriores siguen legibles y editables. Las fuentes de Nómina, Obras y WhatsApp siguen registrando y mostrando movimientos sin duplicarlos.
 - En la etapa financiera posterior, comprobar el pago de una compra con tarjeta y la transferencia entre cajas con ejemplos de principio a fin. Los saldos deben reflejar los pagos reales y los totales de consumo u operación deben contar cada gasto una sola vez.
 
+## Implementación
+
+La pantalla de cada caja muestra el catálogo correspondiente y el libro diario con filtros por mes, año y categoría. La ficha de obra muestra los gastos imputados desde Caja MYD junto a los costos registrados y los cobros por separado.
+
+En **Herramientas de caja y conciliación** se registran saldos iniciales, transferencias y retiros del titular. Cada transferencia crea una salida y una entrada enlazadas. Los presupuestos por categoría se guardan por mes y los gastos fijos se pueden registrar una vez por mes, previa confirmación de la persona que opera la caja.
+
+Para conciliar una tarjeta o proveedor, registrá el gasto como compra pendiente y después elegí **Conciliar pago** en el libro diario. La compra cuenta en el costo del período y los pagos parciales afectan el saldo de caja a medida que se registran. Los adelantos y pagos de jornales mantienen el vínculo con Nómina. La exportación CSV toma el filtro actual y el respaldo JSON descarga los movimientos y la configuración de la caja seleccionada.
+
+Las operaciones vinculadas usan el Firebase Admin que ya utiliza la aplicación. El patrimonio y Meta 49 siguen previstos para una mejora posterior.
+
 ## Registro de versiones
 
 | Versión | Fecha | Estado |
 | --- | --- | --- |
 | 0.1 | 2026-12-06 | Especificación inicial para revisión e implementación |
+| 0.2 | 2026-12-09 | Clasificación, imputación, resumen y operaciones financieras implementados |

@@ -61,3 +61,4 @@ Si el jueves no hubo trabajo para una persona, se marca «No se trabajó». Si e
 | --- | --- | --- |
 | 0.1 | 2026-12-08 | Especificación inicial |
 | 0.2 | 2026-12-08 | Agrega el estado manual «No se trabajó» (N/T) |
+| 0.3 | 2026-12-09 | Estados integrados en el selector semanal y el detalle de días sin actividad |
