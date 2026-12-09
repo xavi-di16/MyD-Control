@@ -171,7 +171,7 @@ const WeeklySettlement = ({ employee, journal, weekStart, today, entryId }: {
     );
 };
 
-export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, works, target, focused = false }: {
+export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, works, target, focused = false, canCloseWeek = true }: {
     userId: string;
     employees: Employee[];
     journals: WeeklyJournal[];
@@ -180,6 +180,7 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
     works: Work[];
     target?: { weekStart: string; employeeId: string; entryId?: string };
     focused?: boolean;
+    canCloseWeek?: boolean;
 }) => {
     const today = todayInArgentina();
     const [date, setDate] = useState(target?.weekStart ?? today);
@@ -243,7 +244,7 @@ export const AttendanceWeek = ({ userId, employees, journals, closures, legacy, 
                     <h2 id="attendance-heading" className="text-lg font-bold text-[#171717]">{focused ? 'Editar liquidación semanal' : 'Asistencia semanal'}</h2>
                     <p className="text-sm text-[#717784]">{displayDate(weekStart)} al {displayDate(sunday)}</p>
                 </div>
-                {closed ? <p className="rounded-lg bg-[#171717] p-2 text-sm font-semibold text-[#F5C518]">Cierre del viernes registrado</p> : !focused && (
+                {closed ? <p className="rounded-lg bg-[#171717] p-2 text-sm font-semibold text-[#F5C518]">Cierre del viernes registrado</p> : !focused && canCloseWeek && (
                     <button className={primary} type="button" disabled={friday > today || saving.includes(weekStart)}
                         onClick={() => void save(weekStart, () => closeWeek(userId, weekStart))}>
                         Cerrar semana
