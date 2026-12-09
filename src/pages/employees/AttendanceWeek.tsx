@@ -12,6 +12,8 @@ const statusLabels: Record<AttendanceStatus, { label: string; short: string }> =
     present: { label: 'Presente', short: 'P' },
     half: { label: 'Media jornada', short: '½' },
     absent: { label: 'Ausente', short: 'A' },
+    holiday: { label: 'Feriado', short: 'F' },
+    no_work: { label: 'No se trabajó', short: 'N/T' },
     pending: { label: 'Pendiente', short: '–' },
 };
 const entryLabels: Record<PayrollEntryKind, string> = {
@@ -111,6 +113,13 @@ const WeeklySettlement = ({ employee, journal, weekStart, today, entryId }: {
                     </div>
                 ))}
             </dl>
+            {Object.values(journal?.days ?? {}).some(({ status }) => status === 'holiday' || status === 'no_work') && (
+                <ul aria-label="Días sin actividad" className="space-y-1 text-sm">
+                    {Object.entries(journal?.days ?? {}).sort(([a], [b]) => a.localeCompare(b))
+                        .filter(([, { status }]) => status === 'holiday' || status === 'no_work')
+                        .map(([date, { status }]) => <li key={date}>{displayDate(date)} · {statusLabels[status].label}</li>)}
+                </ul>
+            )}
             {totals.weekendGross > 0 && <p className="text-sm">Extra del sábado y domingo incluido en el bruto: <strong>{money(totals.weekendGross)}</strong></p>}
             {totals.overpaid > 0 && <p className="text-sm text-amber-800">Importe a favor por pagos o adelantos: <strong>{money(totals.overpaid)}</strong></p>}
             <form ref={form} onSubmit={register} className="space-y-2">

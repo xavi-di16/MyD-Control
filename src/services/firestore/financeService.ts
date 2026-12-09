@@ -3,18 +3,19 @@ import {
     collection,
     addDoc,
     setDoc,
-    updateDoc,
     deleteDoc,
     doc,
     query,
     where,
     onSnapshot,
     Timestamp,
+    runTransaction,
     type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase/firebase';
-import type { Movement, MovementType, AccountType, BudgetItem } from '../../types';
-import { isCalendarDate, roundMoney } from '../../utils/attendance';
+import type { Movement, MovementType, AccountType, BudgetItem, PaymentMethod } from '../../types';
+import { cents, manualMovementFields } from '../../utils/financeLedger';
+import { isCalendarDate, roundMoney, todayInArgentina } from '../../utils/attendance';
 
 const MOVEMENTS_COLLECTION = 'movements';
 const BUDGETS_COLLECTION = 'budgets';
@@ -27,6 +28,12 @@ export interface CreateMovementInput {
     account: AccountType;
     category: string;
     description: string;
+    categoryId?: string;
+    subcategoryId?: string;
+    unitId?: string;
+    paymentMethod?: PaymentMethod;
+    financeKind?: 'purchase';
+    creditor?: string;
     amount: number;
     date: string;
 }
@@ -44,7 +51,7 @@ export const subscribeToMovements = (
     return onSnapshot(
         q,
         (snapshot) => {
-            const today = new Date().toISOString().slice(0, 10);
+            const today = todayInArgentina();
             const items = snapshot.docs.flatMap((docSnap): Movement[] => {
                 const data = docSnap.data();
                 if (data.source === 'payroll' && data.voided === true) return [];
@@ -68,6 +75,14 @@ export const subscribeToMovements = (
                     source: data.source === 'payroll' || data.source === 'work-payment' ? data.source : undefined,
                     paymentMethod: data.paymentMethod || undefined,
                     paymentScope: data.paymentScope || undefined,
+                    categoryId: data.categoryId || undefined,
+                    subcategoryId: data.subcategoryId || undefined,
+                    unitId: data.unitId || undefined,
+                    financeKind: data.financeKind || undefined,
+                    transferId: data.transferId || undefined,
+                    settlementFor: data.settlementFor || undefined,
+                    settledAmount: data.settledAmount || undefined,
+                    creditor: data.creditor || undefined,
                 }];
             });
             items.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
@@ -84,7 +99,7 @@ export interface WorkPaymentInput {
     userId: string;
     workId: string;
     paymentScope: NonNullable<Movement['paymentScope']>;
-    paymentMethod: NonNullable<Movement['paymentMethod']>;
+    paymentMethod: keyof typeof workPaymentMethods;
     amount: number;
     date: string;
     reference: string;
@@ -120,19 +135,10 @@ export const saveWorkPayment = (input: WorkPaymentInput) => {
     return setDoc(ref, data, { merge: true });
 };
 
-const movementFields = (input: Omit<CreateMovementInput, 'userId' | 'employeeId'>) => ({
-    workId: input.workId || '',
-    type: input.type,
-    account: input.account,
-    category: input.category.trim() || 'General',
-    description: input.description.trim(),
-    amount: Math.round((Number(input.amount) || 0) * 100) / 100,
-    date: input.date,
-});
-
+const movementRef = (id: string) => doc(db, MOVEMENTS_COLLECTION, id);
 export const createMovement = async (input: CreateMovementInput): Promise<string> => {
     const docRef = await addDoc(collection(db, MOVEMENTS_COLLECTION), {
-        ...movementFields(input),
+        ...manualMovementFields(input),
         userId: input.userId,
         employeeId: input.employeeId || '',
         createdAt: new Date().toISOString(),
@@ -140,11 +146,24 @@ export const createMovement = async (input: CreateMovementInput): Promise<string
     return docRef.id;
 };
 
-export const updateMovement = (id: string, input: Omit<CreateMovementInput, 'userId' | 'employeeId'>) =>
-    updateDoc(doc(db, MOVEMENTS_COLLECTION, id), movementFields(input));
+export const updateMovement = async (id: string, input: Omit<CreateMovementInput, 'userId' | 'employeeId'>) => {
+    const ref = movementRef(id);
+    const fields = manualMovementFields(input);
+    await runTransaction(db, async (tx) => {
+        const saved = (await tx.get(ref)).data();
+        if (!saved) throw new Error('El movimiento ya no está disponible.');
+        if (['transfer', 'owner-draw', 'settlement', 'opening'].includes(saved.financeKind)) throw new Error('Usá la acción del movimiento vinculado.');
+        if (saved.financeKind === 'purchase' && Number(saved.settledAmount) > 0
+            && (fields.account !== saved.account || fields.financeKind !== 'purchase'
+                || cents(fields.amount) < cents(saved.settledAmount) || fields.date !== saved.date)) {
+            throw new Error('Quitá los pagos registrados antes de cambiar la caja, fecha o importe conciliado.');
+        }
+        tx.update(ref, fields);
+    });
+};
 
 export const deleteMovement = async (movementId: string): Promise<void> => {
-    await deleteDoc(doc(db, MOVEMENTS_COLLECTION, movementId));
+    await deleteDoc(movementRef(movementId));
 };
 
 export const subscribeToBudgets = (

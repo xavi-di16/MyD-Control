@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import type { Movement, MovementType, AccountType, Work } from '../../types';
+import type { Movement, MovementType, AccountType, Work, PaymentMethod } from '../../types';
 import {
     subscribeToMovements,
     createMovement,
@@ -10,17 +10,23 @@ import {
     updateMovement,
 } from '../../services/firestore/financeService';
 import { subscribeToWorks } from '../../services/firestore/worksService';
-import { todayInArgentina } from '../../utils/attendance';
+import { money, todayInArgentina } from '../../utils/attendance';
+import { businessUnits, categoriesFor, movementCategory, paymentLabels } from '../../utils/financeCatalog';
+import { cashPeriod, remainingPayable } from '../../utils/financeLedger';
+import { FinanceTools } from './FinanceTools';
+import { exportLedger } from './financeDownloads';
+import { financeAction } from '../../services/finance/financeActions';
 
-const businessCategories = ['Materiales', 'Jornales / Adelantos', 'Herramientas / Inversión', 'Pago de Deuda', 'General'];
-const personalCategories = ['Hogar / Personal', 'Alimentos', 'Servicios', 'Transporte', 'General'];
+const filterControl = 'min-h-10 w-full rounded-lg border border-[#E5E7EB] bg-[#F5F6F8] px-2 text-sm';
+const filterLabel = 'grid gap-1 text-xs font-semibold';
+const secondary = 'min-h-10 rounded-lg border border-[#E5E7EB] px-3 text-sm font-semibold disabled:opacity-50';
 
 type FormFeedback = { kind: 'success' | 'error'; text: string; movementId?: string };
 const cashName = (account: AccountType) => account === 'household' ? 'Caja Personal' : 'Caja MYD';
 
 export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
     const personal = account === 'household';
-    const categories = personal ? personalCategories : businessCategories;
+    const initialCategory = categoriesFor(account)[0].id;
     const { user } = useAuth();
     const [movements, setMovements] = useState<Movement[]>([]);
     const [works, setWorks] = useState<Work[]>([]);
@@ -34,7 +40,19 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
     const form = useRef<HTMLFormElement>(null);
 
     const [type, setType] = useState<MovementType>('expense');
-    const [category, setCategory] = useState(categories[0]);
+    const [categoryId, setCategoryId] = useState(initialCategory);
+    const [originalCategory, setOriginalCategory] = useState('');
+    const [subcategoryId, setSubcategoryId] = useState('');
+    const [unitId, setUnitId] = useState(personal ? '' : 'construction');
+    const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | ''>('');
+    const [purchase, setPurchase] = useState(false);
+    const [creditor, setCreditor] = useState('');
+    const [period, setPeriod] = useState<'all' | 'month' | 'year'>('all');
+    const [month, setMonth] = useState(() => todayInArgentina().slice(0, 7));
+    const [year, setYear] = useState(() => todayInArgentina().slice(0, 4));
+    const [categoryFilter, setCategoryFilter] = useState('');
+    const [showTools, setShowTools] = useState(false);
+    const [paymentId, setPaymentId] = useState('');
     const [description, setDescription] = useState('');
     const [amount, setAmount] = useState('');
     const [date, setDate] = useState(todayInArgentina);
@@ -67,7 +85,13 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
         setEditing(movement.id);
         setEditingAccount(account);
         setType(movement.type);
-        setCategory(movement.category);
+        setCategoryId(movement.categoryId ?? '');
+        setOriginalCategory(movement.category);
+        setSubcategoryId(movement.subcategoryId ?? '');
+        setUnitId(movement.unitId ?? '');
+        setPaymentMethod(movement.paymentMethod ?? '');
+        setPurchase(movement.financeKind === 'purchase');
+        setCreditor(movement.creditor ?? '');
         setDescription(movement.description);
         setAmount(String(movement.amount));
         setDate(movement.date);
@@ -82,7 +106,13 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
         setDescription('');
         setAmount('');
         setType('expense');
-        setCategory(categories[0]);
+        setCategoryId(initialCategory);
+        setOriginalCategory('');
+        setSubcategoryId('');
+        setUnitId(personal ? '' : 'construction');
+        setPaymentMethod('');
+        setPurchase(false);
+        setCreditor('');
         setWorkId('');
         setDate(todayInArgentina());
     };
@@ -95,7 +125,9 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
         setFeedback(undefined);
         try {
             const target = editing ? editingAccount : account;
-            const input = { workId: target === 'household' ? '' : workId, type, account: target, category, description, amount: Number(amount), date };
+            const input = { workId: target === 'household' ? '' : workId, type, account: target,
+                category: originalCategory, categoryId, subcategoryId, unitId, description, amount: Number(amount), date,
+                paymentMethod: paymentMethod || undefined, financeKind: purchase ? 'purchase' as const : undefined, creditor };
             let movementId: string;
             if (editing) {
                 await updateMovement(editing, input);
@@ -106,6 +138,11 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                 setDescription('');
                 setAmount('');
             }
+            if (target === account && ((period === 'month' && !date.startsWith(month)) || (period === 'year' && !date.startsWith(year)))) {
+                setPeriod('month');
+                setMonth(date.slice(0, 7));
+            }
+            setCategoryFilter('');
             setFeedback(target === account
                 ? { kind: 'success', text: 'Movimiento guardado en ' + cashName(account) + '.', movementId }
                 : { kind: 'success', text: 'Movimiento trasladado a ' + cashName(target) + '.' });
@@ -119,12 +156,14 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
     };
 
     const removeMovement = async (movement: Movement) => {
-        if (activeOperation.current || !window.confirm('¿Eliminar «' + (movement.description || movement.category) + '» de ' + cashName(account) + '?')) return;
+        if (activeOperation.current || !window.confirm((movement.transferId ? '¿Eliminar la transferencia de las dos cajas?' :
+            '¿Eliminar «' + (movement.description || movement.category) + '» de ' + cashName(account) + '?'))) return;
         activeOperation.current = true;
         setPending('delete');
         setLedgerError('');
         try {
-            await deleteMovement(movement.id);
+            if (movement.financeKind && user) await financeAction(user, 'remove-movement', { id: movement.id });
+            else await deleteMovement(movement.id);
             if (editing === movement.id) cancelEditing();
             if (feedback?.movementId === movement.id) setFeedback(undefined);
         } catch (err) {
@@ -135,13 +174,24 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
         }
     };
 
-    const totalIncome = movements.filter((movement) => movement.type === 'income').reduce((sum, movement) => sum + movement.amount, 0);
-    const totalExpense = movements.filter((movement) => movement.type === 'expense').reduce((sum, movement) => sum + movement.amount, 0);
-    const availableBalance = totalIncome - totalExpense;
-    const targetPersonal = editing ? editingAccount === 'household' : personal;
-    const formCategories = targetPersonal ? personalCategories : businessCategories;
-    const savedRow = feedback?.movementId && movements.some((movement) => movement.id === feedback.movementId)
+    const targetAccount = editing ? editingAccount : account;
+    const targetPersonal = targetAccount === 'household';
+    const formCategories = categoriesFor(targetAccount, type);
+    const subcategories = formCategories.find(({ id }) => id === categoryId)?.children ?? [];
+    const changeClassification = (nextAccount: AccountType, nextType: MovementType) => {
+        setCategoryId(categoriesFor(nextAccount, nextType)[0].id);
+        setSubcategoryId('');
+    };
+    const prefix = period === 'month' ? month : period === 'year' ? year : '';
+    const inPeriod = movements.filter((movement) => !prefix || movement.date.startsWith(prefix));
+    const filters = [...new Set(inPeriod.map((movement) => movementCategory(movement).label))].sort((a, b) => a.localeCompare(b));
+    const shown = inPeriod.filter((movement) => !categoryFilter || movementCategory(movement).label === categoryFilter);
+    const { income: totalIncome, expense: totalExpense, operating, financial, general, jobs, categories: breakdown, financialCategories } = cashPeriod(shown);
+    const { balance: availableBalance } = cashPeriod(prefix
+        ? movements.filter((movement) => movement.date.slice(0, prefix.length) <= prefix) : movements);
+    const savedRow = feedback?.movementId && shown.some((movement) => movement.id === feedback.movementId)
         ? 'movement-' + feedback.movementId : undefined;
+    const payable = movements.find((movement) => movement.id === paymentId && remainingPayable(movement) > 0);
 
     const worksMap: Record<string, string> = {};
     works.forEach((w) => {
@@ -167,6 +217,29 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                 </Link>
             </div>
 
+            <section aria-label="Filtros de caja" className="grid gap-3 rounded-xl border border-[#E5E7EB] bg-white p-4 sm:grid-cols-3">
+                <label className={filterLabel}>Período
+                    <select className={filterControl} value={period} onChange={(e) => {
+                        setPeriod(e.target.value as typeof period); setCategoryFilter('');
+                    }}><option value="all">Todos los movimientos</option><option value="month">Por mes</option><option value="year">Por año</option></select>
+                </label>
+                {(period === 'month' || showTools) && <label className={filterLabel}>Mes
+                    <input type="month" className={filterControl} value={month} onChange={(e) => {
+                        if (e.target.value) { setMonth(e.target.value); setCategoryFilter(''); }
+                    }} /></label>}
+                {period === 'year' && <label className={filterLabel}>Año
+                    <select className={filterControl} value={year} onChange={(e) => { setYear(e.target.value); setCategoryFilter(''); }}>
+                        {[...new Set([year, todayInArgentina().slice(0, 4), ...movements.map((x) => x.date.slice(0, 4))])]
+                            .sort().reverse().map((value) => <option key={value}>{value}</option>)}
+                    </select>
+                </label>}
+                <label className={filterLabel}>Filtrar por categoría
+                    <select className={filterControl} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+                        <option value="">Todas las categorías</option>
+                        {filters.map((label) => <option key={label}>{label}</option>)}
+                    </select>
+                </label>
+            </section>
             {/* Tarjetas de Resumen Financiero */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 shadow-2xs">
@@ -176,13 +249,13 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                     </p>
                 </div>
                 <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 shadow-2xs">
-                    <p className="text-xs font-semibold text-[#717784]">{personal ? 'Gastos personales' : 'Egresos MYD'}</p>
+                    <p className="text-xs font-semibold text-[#717784]">{personal ? 'Egresos de Caja Personal' : 'Egresos de Caja MYD'}</p>
                     <p className="text-2xl font-extrabold font-mono-num text-red-600 mt-2">
                         -${totalExpense.toLocaleString('es-AR')}
                     </p>
                 </div>
                 <div className="bg-[#171717] text-white rounded-xl p-5 shadow-2xs">
-                    <p className="text-xs font-medium text-neutral-400">Saldo Neto Disponible</p>
+                    <p className="text-xs font-medium text-neutral-400">{prefix ? 'Saldo acumulado al cierre' : 'Saldo neto de caja'}</p>
                     <p
                         className={`text-2xl font-extrabold font-mono-num mt-2 ${availableBalance >= 0 ? 'text-[#F5C518]' : 'text-red-400'
                             }`}
@@ -191,6 +264,14 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                     </p>
                 </div>
             </div>
+
+            <details className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <summary className="cursor-pointer font-semibold">{personal ? 'Consumo del período' : 'Costos del período'} · {money(operating)}</summary>
+                <p className="mt-2 text-sm text-[#525866]">{!personal && <>Gastos generales {money(general)} · Imputados a obras {money(jobs)} · </>}
+                    Otros egresos de caja {money(financial)}</p>
+                <CostBreakdown label={personal ? 'Consumo' : 'Costos operativos'} items={breakdown} />
+                {financialCategories.length > 0 && <CostBreakdown label="Otros egresos de caja" items={financialCategories} />}
+            </details>
 
             {/* Formulario de Registro de Movimiento */}
             <form
@@ -210,7 +291,10 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                         <select
                             id="finance-type"
                             value={type}
-                            onChange={(e) => setType(e.target.value as MovementType)}
+                            onChange={(e) => {
+                                const choice = e.target.value as MovementType;
+                                setType(choice); setPurchase(false); changeClassification(targetAccount, choice);
+                            }}
                             className="w-full px-3 py-2 bg-[#F5F6F8] border border-[#E5E7EB] rounded-lg text-xs font-semibold text-[#171717]"
                         >
                             <option value="income">Ingreso (+)</option>
@@ -218,17 +302,39 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                         </select>
                     </div>
                     <div>
-                        <label htmlFor="finance-category" className="block text-xs font-semibold text-[#171717] mb-1">Categoría</label>
-                        <select
-                            id="finance-category"
-                            value={category}
-                            onChange={(e) => setCategory(e.target.value)}
-                            className="w-full px-3 py-2 bg-[#F5F6F8] border border-[#E5E7EB] rounded-lg text-xs text-[#171717]"
-                        >
-                            {formCategories.map((item) => <option key={item} value={item}>{item}</option>)}
-                            {!formCategories.includes(category) && <option>{category}</option>}
+                        <label htmlFor="finance-category" className="block text-xs font-semibold mb-1">Categoría</label>
+                        <select id="finance-category" value={categoryId} className={filterControl}
+                            onChange={(event) => { setCategoryId(event.target.value); setSubcategoryId(''); }}>
+                            {!categoryId && originalCategory && <option value="">{originalCategory} (histórica)</option>}
+                            {formCategories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
                         </select>
                     </div>
+                    {subcategories.length > 0 && <label className={filterLabel}>Subcategoría
+                        <select id="finance-subcategory" className={filterControl} required value={subcategoryId} onChange={(event) => setSubcategoryId(event.target.value)}>
+                            <option value="" disabled>Elegir subcategoría</option>
+                            {subcategories.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                        </select>
+                    </label>}
+                    {!targetPersonal && type === 'expense' && <label className={filterLabel}>Unidad de negocio
+                        <select className={filterControl} value={unitId} onChange={(event) => setUnitId(event.target.value)}>
+                            <option value="">Sin asignar</option>
+                            {Object.entries(businessUnits).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                        </select>
+                    </label>}
+                    <label className={filterLabel}>Medio de pago
+                        <select className={filterControl} value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod | '')}>
+                            <option value="">Sin especificar</option>
+                            {Object.entries(paymentLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                        </select>
+                    </label>
+                    {type === 'expense' && <label className="flex min-h-10 items-end gap-2 text-sm">
+                        <input type="checkbox" checked={purchase} onChange={(event) => setPurchase(event.target.checked)} />
+                        Registrar como compra pendiente de pago
+                    </label>}
+                    {purchase && <label className={filterLabel}>Tarjeta o proveedor
+                        <input className={filterControl} value={creditor} required maxLength={100} onChange={(event) => setCreditor(event.target.value)} />
+                    </label>}
+
                     <div>
                         <label htmlFor="finance-amount" className="block text-xs font-semibold text-[#171717] mb-1">Importe ($) *</label>
                         <input
@@ -256,14 +362,17 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                     </div>
                     {editing && <label className="grid gap-1 text-xs font-semibold" htmlFor="finance-edit-account">Caja del movimiento
                         <select id="finance-edit-account" className="w-full rounded-lg border border-[#E5E7EB] bg-[#F5F6F8] px-3 py-2"
-                            value={editingAccount} onChange={(event) => setEditingAccount(event.target.value as AccountType)}>
+                            value={editingAccount} onChange={(event) => {
+                                const next = event.target.value as AccountType;
+                                setEditingAccount(next); setUnitId(''); changeClassification(next, type);
+                            }}>
                             <option value="myd">Caja MYD</option>
                             <option value="household">Caja Personal</option>
                         </select>
                     </label>}
                     {!targetPersonal && <div>
                         <label htmlFor="finance-workId" className="block text-xs font-semibold text-[#171717] mb-1">
-                            Obra (Opcional)
+                            Imputación a obra o trabajo
                         </label>
                         <select
                             id="finance-workId"
@@ -271,7 +380,7 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                             onChange={(e) => setWorkId(e.target.value)}
                             className="w-full px-3 py-2 bg-[#F5F6F8] border border-[#E5E7EB] rounded-lg text-xs text-[#171717]"
                         >
-                            <option value="">General</option>
+                            <option value="">Gasto general / sin obra</option>
                             {workId && !works.some((work) => work.id === workId) && <option value={workId}>Obra archivada</option>}
                             {works.map((w) => (
                                 <option key={w.id} value={w.id}>
@@ -310,18 +419,23 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                 {!personal && <p className="text-xs text-[#525866]">Para acreditar un cobro al saldo de una obra, registralo desde su ficha.</p>}
             </form>
 
+            <details open={showTools} onToggle={(event) => setShowTools(event.currentTarget.open)}
+                className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <summary className="cursor-pointer font-semibold">Herramientas de caja y conciliación</summary>
+                {showTools && user && <div className="mt-4"><FinanceTools user={user} account={account} movements={movements}
+                    month={month} payable={payable} closePayment={() => setPaymentId('')} /></div>}
+            </details>
+
             {/* Tabla del Libro Diario */}
             <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 shadow-2xs">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-bold text-[#171717]">Libro Diario de Movimientos</h2>
-                    {movements.length > 0 && <p className="text-sm text-[#525866]">
-                        {movements.length} {movements.length === 1 ? 'movimiento' : 'movimientos'}
-                    </p>}
+                    <button className={secondary} type="button" disabled={shown.length === 0} onClick={() => exportLedger(shown)}>Exportar a Excel (CSV)</button>
                 </div>
                 {ledgerError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{ledgerError}</p>}
-                {movements.length === 0 ? (
+                {shown.length === 0 ? (
                     !ledgerError && <p className="text-xs text-[#717784] py-6 text-center">
-                        {loading ? 'Cargando movimientos…' : 'Todavía no hay movimientos en esta caja.'}
+                        {loading ? 'Cargando movimientos…' : 'Todavía no hay movimientos para este filtro.'}
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
@@ -336,13 +450,21 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[#E5E7EB]">
-                                {movements.map((mov) => (
+                                {shown.map((mov) => (
                                     <tr key={mov.id} id={'movement-' + mov.id}
                                         className={'scroll-mt-24 hover:bg-[#F5F6F8]/60 transition ' + (mov.id === feedback?.movementId ? 'bg-[#FFF8DE]' : '')}>
                                         <td className="py-3 px-3 font-mono-num text-[#717784]">{mov.date}</td>
-                                        <td className="py-3 px-3 font-medium text-[#171717]">{mov.category}</td>
+                                        <td className="py-3 px-3 font-medium text-[#171717]">
+                                            {movementCategory(mov).label}
+                                            {movementCategory(mov).subcategory && <small className="block">{movementCategory(mov).subcategory}</small>}
+                                        </td>
                                         <td className="py-3 px-3 text-[#171717]">
                                             {mov.description || mov.category}
+                                            {mov.unitId && Object.hasOwn(businessUnits, mov.unitId) &&
+                                                <span className="block text-[#525866]">{businessUnits[mov.unitId as keyof typeof businessUnits]}</span>}
+                                            {mov.paymentMethod && <span className="block text-[#525866]">{paymentLabels[mov.paymentMethod]}</span>}
+                                            {mov.financeKind === 'purchase' && <span className="block text-[#525866]">
+                                                {mov.creditor} · {remainingPayable(mov) > 0 ? 'Pendiente ' + money(remainingPayable(mov)) : 'Conciliada'}</span>}
                                             {!personal && mov.workId && worksMap[mov.workId] && (
                                                 <span className="ml-2 text-[11px] text-[#717784]">
                                                     · {mov.paymentScope === 'job' ? 'Trabajo' : 'Obra'}: {worksMap[mov.workId]}
@@ -350,16 +472,25 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                                             )}
                                         </td>
                                         <td
-                                            className={`py-3 px-3 font-mono-num font-bold ${mov.type === 'income' ? 'text-emerald-700' : 'text-red-600'
+                                            className={`py-3 px-3 font-mono-num font-bold ${mov.financeKind === 'purchase'
+                                                ? 'text-[#171717]' : mov.type === 'income' ? 'text-emerald-700' : 'text-red-600'
                                                 }`}
                                         >
-                                            {mov.type === 'income' ? '+' : '-'}${mov.amount.toLocaleString('es-AR')}
+                                            {mov.financeKind === 'purchase' ? money(mov.amount) : (mov.type === 'income' ? '+' : '-') + money(mov.amount)}
+                                            {mov.financeKind === 'purchase' && <span className="block text-xs font-normal text-[#525866]">Importe de compra</span>}
                                         </td>
                                         <td className="py-3 px-3 text-right">
                                             {mov.source === 'payroll' ? <Link to={'/employees?movement=' + encodeURIComponent(mov.id)} className="font-semibold hover:underline">Editar en Liquidación</Link>
                                             : mov.source === 'work-payment' ? <Link to={'/works/' + encodeURIComponent(mov.workId ?? '') + '#cobros'}
                                                 className="font-semibold hover:underline">Ver cobro en obra</Link> : <>
-                                            <button type="button" disabled={pending !== null} onClick={() => startEditing(mov)} className="mr-3 font-semibold hover:underline">Editar</button>
+                                            {mov.financeKind === 'purchase' && remainingPayable(mov) > 0 &&
+                                                <button type="button" className="mr-3 font-semibold underline" onClick={() => {
+                                                    setPaymentId(mov.id); setShowTools(true);
+                                                    requestAnimationFrame(() => document.getElementById('finance-tools')?.scrollIntoView());
+                                                }}>Conciliar pago</button>}
+                                            {(!mov.financeKind || mov.financeKind === 'purchase') &&
+                                                <button type="button" disabled={pending !== null} onClick={() => startEditing(mov)}
+                                                    className="mr-3 font-semibold hover:underline">Editar</button>}
                                             <button
                                                 type="button"
                                                 disabled={pending !== null}
@@ -379,5 +510,18 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
         </div>
     );
 };
+
+function CostBreakdown({ label, items }: { label: string; items: ReturnType<typeof cashPeriod>['categories'] }) {
+    return <div className="mt-3">
+        <h3 className="text-sm font-bold">{label}</h3>
+        {items.length === 0 ? <p className="text-sm text-[#525866]">Sin gastos para el período.</p> :
+            <ul className="mt-1 divide-y divide-[#E5E7EB]">
+                {items.map(({ label: item, subcategory, amount }) => <li key={item + '/' + (subcategory ?? '')}
+                    className="flex justify-between gap-3 py-2 text-sm">
+                    <span>{item}{subcategory && ' · ' + subcategory}</span><strong>{money(amount)}</strong>
+                </li>)}
+            </ul>}
+    </div>;
+}
 
 export default FinancePage;

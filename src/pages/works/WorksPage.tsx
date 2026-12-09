@@ -3,11 +3,12 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { driveAction } from '../../services/drive/driveService';
 import type { ArchivedBudget } from '../../services/drive/archiveTypes';
 import { useAuth } from '../../contexts/AuthContext';
-import type { BudgetItem, WeeklyJournal, Work, WorkStatus } from '../../types';
+import type { BudgetItem, Movement, WeeklyJournal, Work, WorkStatus } from '../../types';
 import { subscribeToJournals } from '../../services/firestore/attendanceService';
-import { subscribeToBudgets } from '../../services/firestore/financeService';
+import { subscribeToBudgets, subscribeToMovements } from '../../services/firestore/financeService';
 import { createWork, deleteWork, groupExistingWorks, subscribeToWorks, updateSiteLocation, updateWork } from '../../services/firestore/worksService';
 import { displayDate, journalLabor, money, workCosts } from '../../utils/attendance';
+import { cents, isOperatingExpense } from '../../utils/financeLedger';
 import { calculateWorkMetrics } from '../../utils/calculations';
 import { mapPosition } from '../../utils/coordinates';
 import { WorkForm } from './WorkForm';
@@ -170,6 +171,7 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
     const [costError, setCostError] = useState('');
     const [journals, setJournals] = useState<WeeklyJournal[]>();
     const [items, setItems] = useState<BudgetItem[]>();
+    const [movements, setMovements] = useState<Movement[]>();
     const [savedBudgets, setSavedBudgets] = useState<ArchivedBudget[]>([]);
     const [grouping, setGrouping] = useState(false);
     const markers = markersFromWorks(group ? [{ ...group.site, status: group.status }] : []);
@@ -191,12 +193,17 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
         const reportError = (err: Error) => setCostError(err.message);
         const unsubscribeJournals = subscribeToJournals(userId, setJournals, reportError);
         const unsubscribeCosts = subscribeToBudgets(userId, setItems, reportError);
-        return () => { unsubscribeJournals(); unsubscribeCosts(); };
+        const unsubscribeMovements = subscribeToMovements(userId, setMovements, reportError, { account: 'myd' });
+        return () => { unsubscribeJournals(); unsubscribeCosts(); unsubscribeMovements(); };
     }, [userId]);
 
     const remove = async (job: Work) => {
         if (job.collectedAmount !== (job.legacyCollectedAmount ?? 0)) {
             setActionError('Revisá los cobros vinculados antes de eliminar este trabajo.');
+            return;
+        }
+        if (movements?.some((row) => row.workId === job.id && row.type === 'expense')) {
+            setActionError('Reasigná los egresos vinculados en Caja MYD antes de eliminar este trabajo.');
             return;
         }
         if (!window.confirm('¿Eliminar el trabajo ' + job.name + '?')) return;
@@ -213,6 +220,8 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
     const ids = new Set(group?.jobs.map((job) => job.id));
     const labor = journalLabor(journals ?? []).filter((day) => ids.has(day.workId));
     const costs = workCosts((items ?? []).filter((item) => ids.has(item.workId)), labor);
+    const linkedCosts = (movements ?? []).filter((row) => row.workId && ids.has(row.workId) && isOperatingExpense(row) && row.source !== 'payroll');
+    const totalLinked = linkedCosts.reduce((sum, row) => sum + cents(row.amount), 0) / 100;
     const metrics = group && calculateWorkMetrics(group.totals);
 
     return (
@@ -324,9 +333,10 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
                         </details>
                     ) : <p className={card + ' text-sm text-[#525866]'}>La obra todavía no tiene una ubicación marcada.</p>}
                     <WorkError error={costError} />
-                    {!!journals && !!items && <div className={card}>
+                    {journals && items && movements && <div className={card}>
                         <WorkLaborCosts labor={labor} agreedBudget={group.totals.agreedBudget}
-                            totalRecordedCost={[...costs.values()].reduce((sum, amount) => sum + amount, 0)} />
+                            totalRecordedCost={[...costs.values()].reduce((sum, amount) => sum + amount, 0) + totalLinked}
+                            linkedCosts={linkedCosts} totalLinked={totalLinked} works={group.jobs} />
                     </div>}
                 </>
             )}

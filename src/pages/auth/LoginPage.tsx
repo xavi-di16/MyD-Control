@@ -66,7 +66,7 @@ export const LoginPage: React.FC = () => {
             <div className="hidden lg:flex lg:col-span-5 bg-[#171717] text-white p-12 flex-col justify-between relative overflow-hidden">
                 <div className="relative z-10">
                     <div className="flex items-center gap-3">
-                        <BrandMark className="size-10" />
+                        <BrandMark className="size-20" />
                         <div>
                             <span className="text-base font-bold tracking-tight text-white block">
                                 MYD CONTROL
@@ -138,7 +138,7 @@ export const LoginPage: React.FC = () => {
                 <div className="max-w-md w-full bg-white border border-[#E5E7EB] rounded-2xl shadow-sm p-8 sm:p-10">
                     {/* Encabezado móvil de marca */}
                     <div className="flex lg:hidden items-center gap-2.5 mb-6">
-                        <BrandMark className="size-8" />
+                        <BrandMark className="size-16" />
                         <span className="text-sm font-bold text-[#171717]">MYD CONTROL</span>
                     </div>
 
