@@ -81,6 +81,8 @@ const EmployeesWorkspace = ({ userId }: { userId: string }) => {
 
     const selected = selectedId ? entries.get(selectedId) : undefined;
     const dataReady = employees && closures && legacy && journals && works;
+    const attendancePerson = showingAttendance && params.get('person')
+        ? employees?.find((employee) => employee.id === params.get('person') && employee.active) : undefined;
     const movement = params.get('movement');
     const target = movement ? journals?.find((journal) => journal.entries.some((entry) => 'payroll_' + entry.id === movement)) : undefined;
     const period = params.get('week');
@@ -141,8 +143,13 @@ const EmployeesWorkspace = ({ userId }: { userId: string }) => {
 
             {!creating && error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
             {!creating && !dataReady && !error && <p role="status" className="text-sm text-[#525866]">Cargando datos…</p>}
-            {showingAttendance && dataReady && <AttendanceWeek userId={userId}
-                employees={employees} journals={journals} closures={closures} legacy={legacy} works={works} />}
+            {showingAttendance && dataReady && <>
+                {attendancePerson && <BackLink to={personPath(attendancePerson.id)} text={'Volver a la ficha de ' + attendancePerson.name} />}
+                <AttendanceWeek key={attendancePerson?.id ?? 'all'} userId={userId}
+                    employees={attendancePerson ? [attendancePerson] : employees}
+                    journals={attendancePerson ? journals.filter((journal) => journal.employeeId === attendancePerson.id) : journals}
+                    closures={closures} legacy={legacy} works={works} canCloseWeek={!attendancePerson} />
+            </>}
         </div>
     );
 };
@@ -214,6 +221,8 @@ const EmployeeDetail = ({ entry, userId, employees, legacy, journals, closures, 
                     {linked?.has(id) && <p className="mt-1 text-xs text-[#525866]">Cuenta vinculada</p>}
                 </div>
                 {person && !editing && <div className="flex flex-wrap gap-2">
+                    {person.active && <Link className={button + ' bg-[#F5C518]'}
+                        to={employeesPath + '?person=' + encodeURIComponent(id)}>Marcar presentismo</Link>}
                     <button type="button" className={button} disabled={saving} onClick={() => setEditing(true)}>Editar ficha</button>
                     {linked && !linked.has(id) && person.active && !person.isOwner && <button type="button" className={button}
                         disabled={saving} onClick={() => void save(async () => {

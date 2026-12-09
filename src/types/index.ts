@@ -4,6 +4,8 @@ export type TaskStatus = 'pending' | 'in_progress' | 'completed';
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type MovementType = 'income' | 'expense';
 export type AccountType = 'myd' | 'household';
+export type PaymentMethod = 'transfer' | 'cash' | 'card' | 'other';
+export type FinanceKind = 'opening' | 'transfer' | 'owner-draw' | 'purchase' | 'settlement';
 
 export interface UserProfile {
     uid: string;
@@ -70,7 +72,15 @@ export interface Movement {
     date: string;
     createdAt: string;
     source?: 'payroll' | 'work-payment';
-    paymentMethod?: 'transfer' | 'cash' | 'other';
+    paymentMethod?: PaymentMethod;
+    categoryId?: string;
+    subcategoryId?: string;
+    unitId?: string;
+    financeKind?: FinanceKind;
+    transferId?: string;
+    settlementFor?: string;
+    settledAmount?: number;
+    creditor?: string;
     paymentScope?: 'site' | 'job';
 }
 
@@ -93,7 +103,7 @@ export interface PayrollRecord {
     createdAt: string;
 }
 
-export type AttendanceStatus = 'pending' | 'present' | 'half' | 'absent';
+export type AttendanceStatus = 'pending' | 'present' | 'half' | 'absent' | 'holiday' | 'no_work';
 
 export interface AttendanceDay {
     status: AttendanceStatus;

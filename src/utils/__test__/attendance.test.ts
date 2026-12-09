@@ -52,3 +52,13 @@ describe('Asistencia y liquidación semanal', () => {
         expect(workCosts([], labor).get('b')).toBe(140000);
     });
 });
+
+it('conserva los días sin actividad sin sumar tiempo ni costos de obra', () => {
+    const marked: WeeklyJournal = { ...journal, days: {
+        '2026-12-08': { status: 'holiday', dailyRate: 4200, workId: 'obra', workName: 'Obra' },
+        '2026-12-09': { status: 'no_work', dailyRate: 4200, workId: 'obra', workName: 'Obra' },
+        '2026-12-10': { status: 'half', dailyRate: 4200, workId: 'obra', workName: 'Obra' },
+    } };
+    expect(summarizeJournal(marked)).toMatchObject({ daysWorked: 0.5, grossPay: 2100 });
+    expect(journalLabor([marked])).toHaveLength(1);
+});

@@ -47,7 +47,7 @@ export const WorkPayments = ({ site, jobs, openHistory }: { site: Work; jobs: Wo
                             <div>
                                 <strong>{money(payment.amount)}</strong>
                                 <p className="text-xs text-[#525866]">{[
-                                    displayDate(payment.date), workPaymentMethods[payment.paymentMethod ?? 'other'],
+                                    displayDate(payment.date), workPaymentMethods[payment.paymentMethod === 'card' ? 'other' : payment.paymentMethod ?? 'other'],
                                     payment.paymentScope === 'job' ? jobsById.get(payment.workId ?? '')?.name : 'General de la obra',
                                     payment.description,
                                 ].filter(Boolean).join(' · ')}</p>

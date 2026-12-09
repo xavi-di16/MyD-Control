@@ -8,6 +8,7 @@ import { subscribeToUserTasks } from '../../services/firestore/tasksService';
 import { subscribeToWorks } from '../../services/firestore/worksService';
 import { subscribeToMovements } from '../../services/firestore/financeService';
 import { subscribeToPayrolls } from '../../services/firestore/employeesService';
+import { cashPeriod } from '../../utils/financeLedger';
 import { calculateWorkMetrics } from '../../utils/calculations';
 
 export const DashboardPage: React.FC = () => {
@@ -37,14 +38,7 @@ export const DashboardPage: React.FC = () => {
     const activeWorks = sites.filter((site) => site.status === 'active');
     const plannedOrPausedWorks = sites.filter((site) => site.status === 'planned' || site.status === 'paused');
 
-    const totalIncome = movements
-        .filter((m) => m.type === 'income')
-        .reduce((acc, m) => acc + m.amount, 0);
-    const totalExpense = movements
-        .filter((m) => m.type === 'expense')
-        .reduce((acc, m) => acc + m.amount, 0);
-
-    const availableCash = totalIncome - totalExpense;
+    const { income: totalIncome, expense: totalExpense, balance: availableCash } = cashPeriod(movements);
 
     const pendingPayrolls = payrolls.reduce(
         (acc, p) => acc + (p.isOwner ? 0 : Math.max(0, p.totalLiquidated - p.paidAmount)),

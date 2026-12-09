@@ -1,3 +1,5 @@
+import { cashCents } from './financeLedger.js';
+
 export interface ReportingPeriod {
     start: string;
     end: string;
@@ -18,6 +20,7 @@ interface SummaryMovement {
     date?: string;
     voided?: boolean;
     source?: string;
+    financeKind?: string;
 }
 
 const argentinaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
@@ -35,16 +38,14 @@ export const companySummary = (movements: SummaryMovement[], tasks: SummaryTask[
     let balance = 0;
     for (const movement of movements) {
         const date = movement.date ?? '';
-        const value = Math.round(Number(movement.amount) * 100);
-        if (!date || date > period.end || !Number.isFinite(value) || movement.account === 'household'
-            || (movement.source === 'payroll' && movement.voided)) continue;
-        if (movement.type === 'income') {
-            balance += value;
-            if (date >= period.start) income += value;
-        } else if (movement.type === 'expense' || !movement.type) {
-            balance -= value;
-            if (date >= period.start) expenses += value;
-        }
+        if (!date || date > period.end || movement.account === 'household'
+            || (movement.source === 'payroll' && movement.voided)
+            || (movement.type && !['income', 'expense'].includes(movement.type))) continue;
+        const value = cashCents(movement);
+        balance += value;
+        if (date < period.start || movement.financeKind === 'opening') continue;
+        if (value > 0) income += value;
+        if (value < 0) expenses -= value;
     }
     const withinPeriod = (date?: string) => !!date && date >= period.start && date <= period.end;
     const periodTasks = period.start
