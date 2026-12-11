@@ -13,7 +13,7 @@ export interface ApiResponse {
     status(code: number): ApiResponse;
     json(body: object): void;
     setHeader(name: string, value: string): void;
-    end(): void;
+    end(body?: Buffer): void;
 }
 
 export class ApiError extends Error {
@@ -41,13 +41,17 @@ export const firebaseAdmin = () => {
     }
 };
 
-export const businessSession = async (req: ApiRequest, { auth, db }: ReturnType<typeof firebaseAdmin>) => {
+export const verifiedSession = async (req: ApiRequest, { auth }: ReturnType<typeof firebaseAdmin>) => {
     const header = req.headers.authorization;
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) throw new ApiError('Iniciá sesión para continuar.', 401);
-    const user = await auth.verifyIdToken(header.slice(7)).catch(() => {
+    return auth.verifyIdToken(header.slice(7)).catch(() => {
         throw new ApiError('La sesión venció. Volvé a iniciar sesión.', 401);
     });
-    if ((await db.collection('employeeProfiles').doc(user.uid).get()).exists) {
+};
+
+export const businessSession = async (req: ApiRequest, admin: ReturnType<typeof firebaseAdmin>) => {
+    const user = await verifiedSession(req, admin);
+    if ((await admin.db.collection('employeeProfiles').doc(user.uid).get()).exists) {
         throw new ApiError('Esta función requiere una cuenta administradora.', 403);
     }
     return user;

@@ -1,5 +1,6 @@
 {
   "functions": {
+    "api/works/files.ts": { "maxDuration": 60 },
     "api/calendar/google.ts": { "maxDuration": 60 },
     "api/whatsapp/webhook.ts": {
       "maxDuration": 120,

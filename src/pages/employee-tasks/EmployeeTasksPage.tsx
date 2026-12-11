@@ -6,11 +6,14 @@ import { useTasks } from '../../hooks/useTasks';
 import type { EmployeeProfile } from '../../services/firestore/employeeProfilesService';
 import { subscribeToAssignedTasks, updateTask } from '../../services/firestore/tasksService';
 import type { Task, TaskStatus } from '../../types';
+import { SendWorkFile, WorkFileList } from '../works/WorkFilesPanel';
 import { displayDate } from '../../utils/attendance';
 
 export const EmployeeTasksPage = ({ profile }: { profile: EmployeeProfile }) => {
-    const { logout } = useAuth();
+    const { logout, user } = useAuth();
     const { tasks, loading, error, addTask, editTask, toggleStatus, removeTask } = useTasks();
+    const [history, setHistory] = useState(false);
+    const [uploads, updateUploads] = useState(0);
     const [assigned, setAssigned] = useState<Task[]>();
     const [assignedError, setAssignedError] = useState('');
     const [editing, setEditing] = useState<Task | null>(null);
@@ -60,6 +63,7 @@ export const EmployeeTasksPage = ({ profile }: { profile: EmployeeProfile }) => 
                             {task.description && <p className="whitespace-pre-wrap break-words text-sm">{task.description}</p>}
                             {task.dueDate && <p className="text-xs text-[#525866]">Vence el {displayDate(task.dueDate)}</p>}
                         </div>
+                        {user && task.workId && <SendWorkFile user={user} taskId={task.id} onSent={() => updateUploads((n) => n + 1)} />}
                         <select aria-label={'Estado de ' + task.title} className="min-h-11 rounded-lg border border-[#E5E7EB] bg-white px-2 text-sm"
                             value={task.status} disabled={!!saving} onChange={(event) => void changeStatus(task, event.target.value as TaskStatus)}>
                             <option value="pending">Pendiente</option><option value="in_progress">En curso</option><option value="completed">Completada</option>
@@ -67,6 +71,10 @@ export const EmployeeTasksPage = ({ profile }: { profile: EmployeeProfile }) => 
                     </li>)}
                 </ul>
             </section>
+            {user && <details className="rounded-xl border border-[#E5E7EB] bg-white p-4" onToggle={(event) => setHistory(event.currentTarget.open)}>
+                <summary className="cursor-pointer font-bold">Mis archivos enviados</summary>
+                {history && <div className="mt-3"><WorkFileList user={user} refreshKey={uploads} /></div>}
+            </details>}
             <section className="space-y-3" aria-labelledby="personal-heading">
                 <h2 id="personal-heading" className="text-lg font-bold">Tareas personales</h2>
                 {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

@@ -15,6 +15,8 @@ import { businessUnits, categoriesFor, movementCategory, paymentLabels } from '.
 import { cashPeriod, remainingPayable } from '../../utils/financeLedger';
 import { FinanceTools } from './FinanceTools';
 import { exportLedger } from './financeDownloads';
+import { FinancialCharts } from '../../components/FinancialCharts';
+import { financeCharts } from '../../utils/financeCharts';
 import { financeAction } from '../../services/finance/financeActions';
 
 const filterControl = 'min-h-10 w-full rounded-lg border border-[#E5E7EB] bg-[#F5F6F8] px-2 text-sm';
@@ -189,6 +191,12 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
     const { income: totalIncome, expense: totalExpense, operating, financial, general, jobs, categories: breakdown, financialCategories } = cashPeriod(shown);
     const { balance: availableBalance } = cashPeriod(prefix
         ? movements.filter((movement) => movement.date.slice(0, prefix.length) <= prefix) : movements);
+    const monthEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+    const start = period === 'month' ? month + '-01' : period === 'year' ? year + '-01-01'
+        : movements.at(-1)?.date ?? todayInArgentina();
+    const end = period === 'month' ? month + '-' + monthEnd : period === 'year' ? year + '-12-31'
+        : movements[0]?.date ?? todayInArgentina();
+    const chart = financeCharts(movements, { start, end });
     const savedRow = feedback?.movementId && shown.some((movement) => movement.id === feedback.movementId)
         ? 'movement-' + feedback.movementId : undefined;
     const payable = movements.find((movement) => movement.id === paymentId && remainingPayable(movement) > 0);
@@ -264,6 +272,8 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                     </p>
                 </div>
             </div>
+
+            <FinancialCharts data={chart} />
 
             <details className="rounded-xl border border-[#E5E7EB] bg-white p-4">
                 <summary className="cursor-pointer font-semibold">{personal ? 'Consumo del período' : 'Costos del período'} · {money(operating)}</summary>
@@ -460,6 +470,7 @@ export const FinancePage = ({ account = 'myd' }: { account?: AccountType }) => {
                                         </td>
                                         <td className="py-3 px-3 text-[#171717]">
                                             {mov.description || mov.category}
+                                            {mov.routeId && <Link className="block font-semibold underline" to={'/works/routes?route=' + encodeURIComponent(mov.routeId)}>Ver recorrido</Link>}
                                             {mov.unitId && Object.hasOwn(businessUnits, mov.unitId) &&
                                                 <span className="block text-[#525866]">{businessUnits[mov.unitId as keyof typeof businessUnits]}</span>}
                                             {mov.paymentMethod && <span className="block text-[#525866]">{paymentLabels[mov.paymentMethod]}</span>}

@@ -3,7 +3,6 @@ import {
     collection,
     addDoc,
     setDoc,
-    deleteDoc,
     doc,
     query,
     where,
@@ -14,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase/firebase';
 import type { Movement, MovementType, AccountType, BudgetItem, PaymentMethod } from '../../types';
+import { routeExpense } from '../../utils/workRoutes';
 import { cents, manualMovementFields } from '../../utils/financeLedger';
 import { isCalendarDate, roundMoney, todayInArgentina } from '../../utils/attendance';
 
@@ -83,6 +83,7 @@ export const subscribeToMovements = (
                     settlementFor: data.settlementFor || undefined,
                     settledAmount: data.settledAmount || undefined,
                     creditor: data.creditor || undefined,
+                    routeId: data.routeId || undefined,
                 }];
             });
             items.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
@@ -152,6 +153,9 @@ export const updateMovement = async (id: string, input: Omit<CreateMovementInput
     await runTransaction(db, async (tx) => {
         const saved = (await tx.get(ref)).data();
         if (!saved) throw new Error('El movimiento ya no está disponible.');
+        if (saved.routeId && (fields.workId || !routeExpense({ ...fields, financeKind: input.financeKind }))) {
+            throw new Error('Desvinculá el egreso del recorrido antes de cambiar su imputación.');
+        }
         if (['transfer', 'owner-draw', 'settlement', 'opening'].includes(saved.financeKind)) throw new Error('Usá la acción del movimiento vinculado.');
         if (saved.financeKind === 'purchase' && Number(saved.settledAmount) > 0
             && (fields.account !== saved.account || fields.financeKind !== 'purchase'
@@ -163,7 +167,11 @@ export const updateMovement = async (id: string, input: Omit<CreateMovementInput
 };
 
 export const deleteMovement = async (movementId: string): Promise<void> => {
-    await deleteDoc(movementRef(movementId));
+    const ref = movementRef(movementId);
+    await runTransaction(db, async (tx) => {
+        if ((await tx.get(ref)).data()?.routeId) throw new Error('Desvinculá el egreso del recorrido antes de eliminarlo.');
+        tx.delete(ref);
+    });
 };
 
 export const subscribeToBudgets = (

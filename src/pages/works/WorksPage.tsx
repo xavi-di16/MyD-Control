@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { driveAction } from '../../services/drive/driveService';
 import type { ArchivedBudget } from '../../services/drive/archiveTypes';
 import { useAuth } from '../../contexts/AuthContext';
@@ -15,6 +15,7 @@ import { WorkForm } from './WorkForm';
 import { WorkPayments } from './WorkPayments';
 import { groupWorkSites } from '../../utils/workSites';
 import { WorkLaborCosts } from './WorkLaborCosts';
+import { WorkFilesPanel } from './WorkFilesPanel';
 import { WorksMap, type WorkMarker } from './WorksMap';
 import { workStatuses, workStatusOptions } from './workStatus';
 
@@ -78,7 +79,10 @@ const WorksOverview = ({ userId }: { userId: string }) => {
         <div className="space-y-6">
             <header className={card + ' flex flex-wrap items-center justify-between gap-3'}>
                 <h1 className="text-2xl font-bold tracking-tight">Obras y mapa</h1>
-                <Link to="/works/new" className={primary}>+ Nueva obra</Link>
+                <div className="flex flex-wrap gap-2">
+                    <Link to="/works/routes" className={secondary}>Recorridos</Link>
+                    <Link to="/works/new" className={primary}>+ Nueva obra</Link>
+                </div>
             </header>
             <WorkError error={error} />
             <section className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white" aria-labelledby="works-map-heading">
@@ -166,6 +170,14 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
     const group = groups.find(({ jobs }) => jobs.some((job) => job.id === workId));
     const site = group?.site;
     const siteId = site?.id;
+    const [fileParams, setFileParams] = useSearchParams();
+    const fileWork = fileParams.get('archivos');
+    const setFileWork = (id?: string) => setFileParams((current) => {
+        const params = new URLSearchParams(current);
+        if (id) params.set('archivos', id);
+        else params.delete('archivos');
+        return params;
+    });
     const [mode, setMode] = useState<'add' | 'location' | Work>();
     const [actionError, setActionError] = useState('');
     const [costError, setCostError] = useState('');
@@ -230,7 +242,15 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
             <WorkError error={error || actionError} />
             {!works && !error && <p role="status" className="text-sm text-[#525866]">Cargando obra…</p>}
             {works && !group && <p className={card}>No encontramos esa obra.</p>}
-            {group && site && metrics && (
+            {group && site && metrics && fileWork && user && group.jobs.some((job) => job.id === fileWork) ? (
+                <section className="space-y-3">
+                    <header className={card + ' flex flex-wrap items-center justify-between gap-2'}>
+                        <h1 className="text-lg font-bold">{group.jobs.find((job) => job.id === fileWork)?.name} · Archivos</h1>
+                        <button className={secondary} type="button" onClick={() => setFileWork(undefined)}>Volver al trabajo</button>
+                    </header>
+                    <WorkFilesPanel key={fileWork} user={user} workId={fileWork} />
+                </section>
+            ) : group && site && metrics && (
                 <>
                     <header className={card + ' space-y-3'}>
                         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -279,6 +299,13 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
                                     job.estimatedEndDate && 'Finalización estimada ' + displayDate(job.estimatedEndDate),
                                     'Presupuesto ' + money(job.agreedBudget),
                                 ].filter(Boolean).join(' · ')}</p>
+                                <div className="space-y-1" aria-label={'Cobros de ' + job.name}>
+                                    <p className="text-sm"><strong>Cobrado {money(job.collectedAmount)}</strong>
+                                        {' · Pendiente ' + money(Math.max(0, job.agreedBudget - job.collectedAmount))}</p>
+                                    {job.agreedBudget > 0 && <div className="h-2 max-w-md overflow-hidden rounded-full bg-[#E5E7EB]" aria-hidden="true">
+                                        <div className="h-full rounded-full bg-[#F5C518]" style={{ width: Math.max(0, Math.min(100, 100 * job.collectedAmount / job.agreedBudget)) + '%' }} />
+                                    </div>}
+                                </div>
                                 {job.description && <p className="whitespace-pre-wrap text-sm">{job.description}</p>}
                                 {typeof mode === 'object' && mode.id === job.id
                                     ? <WorkForm key={job.id} site={site} work={mode} onCancel={() => setMode(undefined)} onSave={async (data) => {
@@ -288,6 +315,7 @@ const WorkDetail = ({ userId, workId }: { userId: string; workId: string }) => {
                                         setMode(undefined);
                                     }} />
                                     : <div className="flex flex-wrap gap-2">
+                                        <button type="button" className={secondary} onClick={() => { setFileWork(job.id); window.scrollTo(0, 0); }}>Archivos</button>
                                         {savedBudget && <a href={savedBudget.url} target="_blank" rel="noreferrer" className={primary}>Abrir presupuesto PDF</a>}
                                         <Link to={'/documents/budget?work=' + encodeURIComponent(job.id)} state={{ returnWorkId: job.id, editSavedBudget: !!savedBudget }}
                                             className={savedBudget ? secondary : primary}>{savedBudget ? 'Editar presupuesto' : 'Presupuesto PDF'}</Link>

@@ -19,6 +19,7 @@ export interface ArchivedDocument {
     client: string;
     workName: string;
     number?: string;
+    workId?: string;
 }
 
 export interface ArchivedReport {

@@ -37,7 +37,7 @@ export const DocumentsPage = () => (
 
 const field = 'grid min-w-0 gap-1 text-sm font-semibold';
 const control = 'min-h-11 w-full min-w-0 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-sm';
-const types = { budget: 'Presupuesto', technical: 'Informe técnico', company: 'Informe de empresa', upload: 'Archivo de WhatsApp' };
+const types = { budget: 'Presupuesto', technical: 'Informe técnico', company: 'Informe de empresa', upload: 'Archivo' };
 
 const DocumentLibrary = () => {
     const { user } = useAuth();
@@ -114,9 +114,11 @@ const DocumentLibrary = () => {
                 {display.map((document) => <li key={document.kind + '/' + document.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div className="min-w-0 flex-1 text-sm">
                         <p className="break-words font-semibold">{document.name}</p>
-                        <p className="break-words text-[#525866]">{[types[document.kind], document.client, document.number].filter(Boolean).join(' · ')}</p>
+                        <p className="break-words text-[#525866]">{[document.kind === 'upload' && document.workId ? 'Archivo del trabajo' : types[document.kind], document.client, document.number].filter(Boolean).join(' · ')}</p>
                         {document.day && <time className="text-xs text-[#525866]" dateTime={document.day}>Creado el {displayDate(document.day)}</time>}
                     </div>
+                    {document.workId && <Link to={'/works/' + encodeURIComponent(document.workId) + '?archivos=' + encodeURIComponent(document.workId)}
+                        className="font-semibold underline">Ver en el trabajo</Link>}
                     <a href={document.url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded-lg border border-[#E5E7EB] px-3 text-sm font-semibold">Abrir en Drive</a>
                 </li>)}
             </ul>}

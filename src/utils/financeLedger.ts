@@ -11,6 +11,9 @@ type CashMovement = { amount?: unknown; financeKind?: string; type?: string };
 export const cashCents = (movement: CashMovement) =>
     movement.financeKind === 'purchase' ? 0 : cents(movement.amount) * (movement.type === 'income' ? 1 : -1);
 
+export const isCashActivity = (movement: CashMovement) =>
+    movement.financeKind !== 'opening' && movement.financeKind !== 'transfer' && movement.financeKind !== 'owner-draw';
+
 export const isOperatingExpense = (movement: Movement) =>
     movement.type === 'expense' && (!movement.financeKind || movement.financeKind === 'purchase')
     && !movementCategory(movement).financial;
@@ -34,15 +37,17 @@ export function cashPeriod(movements: Movement[]) {
             totals.opening += cash;
             continue;
         }
-        if (cash > 0) totals.income += cash;
-        if (cash < 0) totals.expense -= cash;
+        if (isCashActivity(movement)) {
+            if (cash > 0) totals.income += cash;
+            if (cash < 0) totals.expense -= cash;
+        }
         if (isOperatingExpense(movement)) {
             const value = cents(movement.amount);
             totals.operating += value;
             if (movement.workId) totals.jobs += value;
             else totals.general += value;
             addCategory(categories, movement, value);
-        } else if (cash < 0) {
+        } else if (cash < 0 && isCashActivity(movement)) {
             totals.financial -= cash;
             addCategory(financialCategories, movement, -cash);
         }
