@@ -113,7 +113,26 @@ export const driveStorage = (db: Firestore, uid: string, token: string, accountI
         }
         return id;
     };
+    const move = async (id: string, destination: string) => {
+        const url = api + '/files/' + encodeURIComponent(id);
+        const info = await driveRequest(token, url + '?fields=parents');
+        await requireDriveSuccess(info, 'consultar la ubicación del archivo');
+        const { parents = [] } = await info.json() as { parents?: string[] };
+        if (parents.includes(destination)) return;
+        const query = new URLSearchParams({ addParents: destination });
+        if (parents.length) query.set('removeParents', parents.join(','));
+        const result = await driveRequest(token, url + '?' + query, {
+            method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{}',
+        });
+        await requireDriveSuccess(result, 'mover el archivo');
+    };
     return {
+        move,
+        content: async (id: string) => {
+            const result = await driveRequest(token, api + '/files/' + encodeURIComponent(id) + '?alt=media');
+            await requireDriveSuccess(result, 'abrir el archivo');
+            return Buffer.from(await result.arrayBuffer());
+        },
         folder: (key: string, name: string, parent?: string) => put(key, {
             name, mimeType: folderMimeType, ...(parent && { parents: [parent] }),
         }),

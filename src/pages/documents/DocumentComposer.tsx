@@ -10,6 +10,8 @@ import { groupWorkSites } from '../../utils/workSites';
 import { summaryPeriodLabel, type ReportingPeriod } from '../../utils/companySummary';
 import type { ArchivedBudget } from '../../services/drive/archiveTypes';
 import { driveAction } from '../../services/drive/driveService';
+import { renderWeeklyPrint, weeklyPrintData } from './weeklyPrint';
+import type { WeeklySummary } from '../../utils/weeklySummary';
 import { renderLegacyDocument, type PrintDraft, type PrintSection } from './legacyPrintDocument';
 
 const input = 'w-full min-w-0 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-base';
@@ -46,6 +48,7 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
     });
     const state = routeState ?? restored?.state;
     const period: ReportingPeriod | undefined = state?.period;
+    const weekly: WeeklySummary | undefined = state?.weekly;
     const [reportId] = useState(() => restored?.reportId || crypto.randomUUID());
     const preferredWork: string = params.get('work') ?? state?.workId ?? '';
     const editSavedBudget = state?.editSavedBudget === true;
@@ -125,8 +128,11 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
     }, [user, budget, company, preferredWork]);
 
     useEffect(() => {
-        if (ready && frame.current?.contentDocument) renderLegacyDocument(frame.current.contentDocument, draft, kind, company);
-    }, [draft, kind, ready, company]);
+        const document = frame.current?.contentDocument;
+        if (!ready || !document) return;
+        renderLegacyDocument(document, draft, kind, company);
+        if (company && weekly) renderWeeklyPrint(document, weeklyPrintData(weekly));
+    }, [draft, kind, ready, company, weekly]);
 
     const selectedWork = works.find((work) => work.id === workId);
     const receivedAmount = Number(received);
@@ -194,7 +200,7 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
         setArchiveError('');
         try {
             if (company) {
-                const { report } = await driveAction(user, 'save-report', { id: reportId, period, observations: state?.observations ?? '' });
+                const { report } = await driveAction(user, 'save-report', { id: reportId, period, digest: state?.digest, observations: state?.observations ?? '' });
                 if (!report) throw new Error('No pudimos confirmar el cierre guardado.');
                 setArchiveUrl(report.url);
             } else if (budget) {
@@ -242,12 +248,13 @@ export const DocumentComposer = ({ kind, reportContext }: { kind: 'budget' | 're
     const driveReturn = company ? '/reports/document'
         : '/documents/' + (budget ? 'budget' : technical ? 'technical-report' : 'report') + workQuery;
     const returnWorkId: string | undefined = state?.returnWorkId;
-    const from = technical ? '/documents/budget' + workQuery : company ? '/reports'
+    const backToFiles = state?.returnFiles === true && returnWorkId;
+    const from = backToFiles ? '/works/' + encodeURIComponent(backToFiles) + '?archivos=' + encodeURIComponent(backToFiles) : technical ? '/documents/budget' + workQuery : company ? '/reports'
         : returnWorkId ? '/works/' + encodeURIComponent(returnWorkId) : '/documents';
     return (
         <div className="space-y-4">
             <Link to={from} state={technical ? { budgetDraft: state?.budgetDraft, returnWorkId } : undefined} className="text-sm font-semibold hover:underline">
-                ← {technical ? 'Volver al presupuesto' : company ? 'Volver a Informes y Cierres' : returnWorkId ? 'Volver a la obra' : 'Volver a Documentos'}
+                ← {backToFiles ? 'Volver a Archivos' : technical ? 'Volver al presupuesto' : company ? 'Volver a Informes y Cierres' : returnWorkId ? 'Volver a la obra' : 'Volver a Documentos'}
             </Link>
             <section className="space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6">
                 <header className="flex flex-wrap items-center justify-between gap-3">

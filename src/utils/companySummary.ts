@@ -1,4 +1,4 @@
-import { cashCents } from './financeLedger.js';
+import { cashCents, isCashActivity } from './financeLedger.js';
 
 export interface ReportingPeriod {
     start: string;
@@ -43,7 +43,7 @@ export const companySummary = (movements: SummaryMovement[], tasks: SummaryTask[
             || (movement.type && !['income', 'expense'].includes(movement.type))) continue;
         const value = cashCents(movement);
         balance += value;
-        if (date < period.start || movement.financeKind === 'opening') continue;
+        if (date < period.start || !isCashActivity(movement)) continue;
         if (value > 0) income += value;
         if (value < 0) expenses -= value;
     }

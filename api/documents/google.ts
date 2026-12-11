@@ -18,7 +18,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!dependencies) return res.status(503).json({ error: 'La función de Google Drive no pudo iniciar. Revisá el registro del despliegue.' });
     const [
         { ApiError, apiBody, apiFailure, businessSession, firebaseAdmin },
-        { archiveBudget, archiveReport, archiveTechnicalReport, budgetCollection, listArchivedDocuments, reportCollection, validDocumentId },
+        { archiveBudget, archiveReport, archiveTechnicalReport, budgetCollection, listArchivedDocuments, reportCollection, validDocumentId, workDocuments, organizeWorkDocuments },
         { driveAccount, driveScope, driveStorage },
         { createGoogleConsent, finishGoogleConsent, googleAccessToken, googleConfig, GoogleScopeError, requireGoogleScope },
     ] = dependencies;
@@ -57,11 +57,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             const snapshot = await budgetCollection(db, uid).get();
             return res.status(200).json({ budgets: snapshot.docs.map((entry) => entry.data().record) });
         }
+        if (action === 'weekly-summary') {
+            const { loadWeeklySummary, reportingPeriod } = await import('../../server/companySummary.js');
+            return res.status(200).json(await loadWeeklySummary(db, uid, reportingPeriod(body.period, true)));
+        }
         if (action === 'history') {
             const snapshot = await reportCollection(db, uid).orderBy('createdAt', 'desc').get();
             return res.status(200).json({ history: snapshot.docs.map((report) => report.data()) });
         }
 
+        if (action === 'work-documents') return res.status(200).json(await workDocuments(db, uid, validDocumentId(body.workId)));
         if (action === 'library') return res.status(200).json({ documents: await listArchivedDocuments(db, uid) });
 
         const config = googleConfig('Drive');
@@ -78,10 +83,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
         const saved = (await connection.get()).data() as (GoogleSettings & { accountId: string; accountEmail: string }) | undefined;
         if (action === 'state') return res.status(200).json({ connected: !!saved, accountEmail: saved?.accountEmail ?? '' });
-        if (action !== 'save-budget' && action !== 'save-report' && action !== 'save-technical-report') return res.status(400).json({ error: 'Acción inválida.' });
+        if (action !== 'save-budget' && action !== 'save-report' && action !== 'save-technical-report' && action !== 'organize-work-documents') return res.status(400).json({ error: 'Acción inválida.' });
         if (!saved) throw new ApiError('Conectá Google Drive para guardar el PDF.', 409);
         const token = await googleAccessToken(config, saved, driveScope);
         const drive = driveStorage(db, uid, token, saved.accountId);
+        if (action === 'organize-work-documents') return res.status(200).json(await organizeWorkDocuments(
+            db, uid, validDocumentId(body.workId), drive, body.reportId ? validDocumentId(body.reportId) : undefined));
         if (action === 'save-budget') return res.status(200).json({ budget: await archiveBudget(db, uid, drive, body) });
         if (action === 'save-technical-report') return res.status(200).json({ technicalReport: await archiveTechnicalReport(db, uid, drive, body) });
         return res.status(200).json({ report: await archiveReport(db, uid, drive, body) });

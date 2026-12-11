@@ -7,12 +7,14 @@ import { TodoList } from '../../components/tasks/TodoList';
 import type { Task, TaskPriority, Work, Employee } from '../../types';
 import { subscribeToWorks } from '../../services/firestore/worksService';
 import { subscribeToEmployees } from '../../services/firestore/employeesService';
+import { WorkFileList } from '../works/WorkFilesPanel';
 import { sendTasksSummaryEmail } from '../../services/email/emailService';
 
 export const TasksPage: React.FC = () => {
     const { user } = useAuth();
     const { tasks, loading, error, addTask, editTask, toggleStatus, removeTask } = useTasks();
 
+    const [inbox, setInbox] = useState(false);
     const [editingTask, setEditingTask] = useState<Task | null>(null);
     const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
     const [priorityFilter, setPriorityFilter] = useState<'all' | TaskPriority>('all');
@@ -113,6 +115,12 @@ export const TasksPage: React.FC = () => {
                     {sendingEmail ? 'Enviando resumen...' : 'Enviar Resumen por Email'}
                 </button>
             </div>
+
+            {user && <details className="rounded-xl border border-[#E5E7EB] bg-white p-4"
+                onToggle={(event) => setInbox(event.currentTarget.open)}>
+                <summary className="cursor-pointer font-bold">Archivos enviados por empleados</summary>
+                {inbox && <div className="mt-3"><WorkFileList user={user} review /></div>}
+            </details>}
 
             {emailFeedback && (
                 <div

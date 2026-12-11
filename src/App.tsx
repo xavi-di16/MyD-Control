@@ -8,6 +8,7 @@ import { LoginPage } from './pages/auth/LoginPage';
 import { DashboardPage } from './pages/dashboard/DashboardPage';
 import { TasksPage } from './pages/tasks/TasksPage';
 import { EmployeesPage } from './pages/employees/EmployeesPage';
+import { WorkRoutesPage } from './pages/works/WorkRoutesPage';
 import { NewWorkPage, WorkDetailPage, WorksPage } from './pages/works/WorksPage';
 import { FinancePage } from './pages/finance/FinancePage';
 import { ReportsPage } from './pages/reports/ReportsPage';
@@ -39,6 +40,7 @@ export const App: React.FC = () => {
             <Route index element={<DashboardPage />} />
             <Route path="tasks" element={<TasksPage />} />
             <Route path="works" element={<WorksPage />} />
+            <Route path="works/routes" element={<WorkRoutesPage />} />
             <Route path="works/new" element={<NewWorkPage />} />
             <Route path="works/:workId" element={<WorkDetailPage />} />
             <Route path="employees/*" element={<EmployeesPage />} />

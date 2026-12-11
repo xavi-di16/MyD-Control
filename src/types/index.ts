@@ -81,6 +81,7 @@ export interface Movement {
     settlementFor?: string;
     settledAmount?: number;
     creditor?: string;
+    routeId?: string;
     paymentScope?: 'site' | 'job';
 }
 

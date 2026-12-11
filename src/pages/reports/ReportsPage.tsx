@@ -1,275 +1,167 @@
-// src/pages/reports/ReportsPage.tsx
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { groupWorkSites } from '../../utils/workSites';
 import { useAuth } from '../../contexts/AuthContext';
-import type { Movement, PayrollRecord, Work, Task, WeeklyJournal } from '../../types';
-import { subscribeToMovements } from '../../services/firestore/financeService';
-import { subscribeToPayrolls } from '../../services/firestore/employeesService';
-import { subscribeToWorks } from '../../services/firestore/worksService';
-import { subscribeToUserTasks } from '../../services/firestore/tasksService';
-import { subscribeToJournals } from '../../services/firestore/attendanceService';
-import { journalLabor, money, todayInArgentina } from '../../utils/attendance';
-import { sendTasksSummaryEmail } from '../../services/email/emailService';
-import { companySummary, summaryPeriodLabel, summaryReportText } from '../../utils/companySummary';
+import { addDays, mondayOf, money, todayInArgentina } from '../../utils/attendance';
+import { summaryPeriodLabel, summaryReportText } from '../../utils/companySummary';
 import { driveAction } from '../../services/drive/driveService';
 import type { ArchivedReport } from '../../services/drive/archiveTypes';
+import type { WeeklySummary } from '../../utils/weeklySummary';
+import { sendTasksSummaryEmail } from '../../services/email/emailService';
+import { FinancialCharts } from '../../components/FinancialCharts';
 
-export const ReportsPage: React.FC = () => {
+const panel = 'space-y-3 rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6';
+const button = 'inline-flex min-h-11 items-center rounded-lg border border-[#E5E7EB] px-3 text-sm font-semibold disabled:opacity-50';
+const input = 'min-h-11 rounded-lg border border-[#E5E7EB] bg-[#F5F6F8] px-3 text-sm';
+
+export function ReportsPage() {
     const { user } = useAuth();
-    const [movements, setMovements] = useState<Movement[]>([]);
-    const [payrolls, setPayrolls] = useState<PayrollRecord[]>([]);
-    const [works, setWorks] = useState<Work[]>([]);
-    const [tasks, setTasks] = useState<Task[]>([]);
-    const [journals, setJournals] = useState<WeeklyJournal[]>([]);
-
-    const [startDate, setStartDate] = useState(() => todayInArgentina().slice(0, 8) + '01');
-    const [endDate, setEndDate] = useState(todayInArgentina);
+    const [start, setStart] = useState(() => mondayOf(todayInArgentina()));
+    const [end, setEnd] = useState(todayInArgentina);
     const [observations, setObservations] = useState('');
-    const [emailFeedback, setEmailFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
-        null
-    );
-    const [sendingEmail, setSendingEmail] = useState(false);
+    const [snapshot, setSnapshot] = useState<{ summary: WeeklySummary; digest: string }>();
+    const [loadError, setLoadError] = useState<{ period: string; message: string }>();
+    const [reload, setReload] = useState(0);
     const [history, setHistory] = useState<ArchivedReport[]>();
     const [historyError, setHistoryError] = useState('');
+    const [sending, setSending] = useState(false);
+    const [emailStatus, setEmailStatus] = useState<{ error?: boolean; message: string }>();
+
+    const valid = !!start && !!end && start <= end;
+    const periodKey = start + '/' + end;
+    const weekly = snapshot?.summary.period.start === start && snapshot?.summary.period.end === end ? snapshot : undefined;
 
     useEffect(() => {
-        if (!user) return;
-        const u1 = subscribeToMovements(user.uid, setMovements, () => { }, { account: 'myd' });
-        const u2 = subscribeToPayrolls(user.uid, setPayrolls, () => { });
-        const u3 = subscribeToWorks(user.uid, setWorks, () => { });
-        const u4 = subscribeToUserTasks(user.uid, setTasks, () => { });
-        const u5 = subscribeToJournals(user.uid, setJournals, () => { });
-        return () => {
-            u1();
-            u2();
-            u3();
-            u4();
-            u5();
-        };
-    }, [user]);
+        if (!user || !valid) return;
+        const request = new AbortController();
+        void driveAction(user, 'weekly-summary', { period: { start, end } }, request.signal).then((result) => {
+            if (request.signal.aborted) return;
+            if (!result.summary || !result.digest) throw new Error('No pudimos confirmar los valores del cierre.');
+            setSnapshot({ summary: result.summary, digest: result.digest });
+            setLoadError(undefined);
+        }).catch((error: Error) => {
+            if (!request.signal.aborted) {
+                setSnapshot(undefined);
+                setLoadError({ period: start + '/' + end, message: error.message });
+            }
+        });
+        return () => request.abort();
+    }, [user, start, end, valid, reload]);
 
     useEffect(() => {
         if (!user) return;
         const request = new AbortController();
-        void driveAction(user, 'history', {}, request.signal).then(({ history }) => {
-            if (!request.signal.aborted) setHistory(history ?? []);
-        }).catch((error: Error) => {
-            if (!request.signal.aborted) setHistoryError(error.message);
-        });
+        void driveAction(user, 'history', {}, request.signal).then((result) => {
+            if (!request.signal.aborted) setHistory(result.history ?? []);
+        }).catch((error: Error) => { if (!request.signal.aborted) setHistoryError(error.message); });
         return () => request.abort();
     }, [user]);
 
-    const period = { start: startDate, end: endDate };
-    const validPeriod = !!startDate && !!endDate && startDate <= endDate;
-    const summary = companySummary(movements, tasks, period);
-    const periodMovements = movements.filter(({ date }) => date >= startDate && date <= endDate);
-    const { income, expenses: mydExpense, net: netBalance } = summary;
-
-    const totalPayrollPending = payrolls.reduce(
-        (acc, p) => acc + (p.isOwner ? 0 : Math.max(0, p.totalLiquidated - p.paidAmount)),
-        0
-    );
-    const periodLabor = journalLabor(journals).filter((day) => day.date >= startDate && day.date <= endDate);
-    const employeeLabor = periodLabor.reduce((sum, day) => sum + (day.isOwner ? 0 : day.amount), 0);
-    const ownerLabor = periodLabor.reduce((sum, day) => sum + (day.isOwner ? day.amount : 0), 0);
-
-    const totalPendingCollections = groupWorkSites(works).reduce(
-        (acc, { totals }) => acc + Math.max(0, totals.agreedBudget - totals.collectedAmount),
-        0
-    );
-
-    const handleSendTasksEmail = async () => {
-        if (!user?.email) {
-            setEmailFeedback({
-                type: 'error',
-                text: 'No se detectó un correo electrónico en tu sesión de usuario.',
-            });
-            return;
-        }
-        if (!validPeriod) return;
-        setSendingEmail(true);
-        setEmailFeedback(null);
+    const send = async () => {
+        if (!user?.email || !valid || sending) return;
+        setSending(true); setEmailStatus(undefined);
         try {
-            const res = await sendTasksSummaryEmail(user, period);
-            setEmailFeedback({ type: 'success', text: res.message });
-        } catch (err) {
-            setEmailFeedback({
-                type: 'error',
-                text: err instanceof Error ? err.message : 'Error al enviar correo.',
-            });
-        } finally {
-            setSendingEmail(false);
-        }
+            const result = await sendTasksSummaryEmail(user, { start, end });
+            setEmailStatus({ message: result.message });
+        } catch (error) {
+            setEmailStatus({ error: true, message: error instanceof Error ? error.message : 'No pudimos enviar el resumen.' });
+        } finally { setSending(false); }
     };
 
-    return (
-        <div className="space-y-6">
-            {/* Cabecera */}
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-[#171717] tracking-tight">
-                        Informes y Cierres Semanales
-                    </h1>
-                    <p className="text-xs text-[#717784] mt-0.5">
-                        Auditoría por período, exportación de documento PDF corporativo y notificación por email
-                    </p>
-                </div>
-
-                <div className="flex flex-wrap gap-2.5">
-                    {validPeriod && <Link
-                        to="/reports/document"
-                        state={{ reportText: summaryReportText(summary, observations), period, observations }}
-                        className="px-4 py-2.5 bg-[#F5C518] hover:bg-[#E0AD00] text-[#171717] font-bold rounded-lg text-xs"
-                    >
-                        Preparar cierre de empresa PDF
-                    </Link>}
-                    <button
-                        type="button"
-                        onClick={handleSendTasksEmail}
-                        disabled={sendingEmail || !validPeriod || !user?.email}
-                        className="px-4 py-2.5 bg-[#171717] hover:bg-[#252525] disabled:opacity-50 text-white font-semibold rounded-lg text-xs transition cursor-pointer"
-                    >
-                        {sendingEmail ? 'Enviando...' : 'Enviar Resumen por Email'}
-                    </button>
-                </div>
+    return <div className="space-y-4">
+        <header className={panel + ' flex flex-wrap items-center justify-between gap-3'}>
+            <div>
+                <h1 className="text-2xl font-bold">Informes y Cierres Semanales</h1>
+                <p className="text-sm text-[#525866]">Balance, costos y pendientes de Caja MYD.</p>
             </div>
+            <div className="flex flex-wrap gap-2">
+                {weekly && <Link to="/reports/document" className={button + ' bg-[#F5C518] text-[#171717]'}
+                    state={{ period: { start, end }, weekly: weekly.summary, digest: weekly.digest, observations,
+                        reportText: summaryReportText(weekly.summary, observations) }}>Preparar cierre de empresa PDF</Link>}
+                <button type="button" className={button} onClick={() => void send()} disabled={!valid || sending || !user?.email}>
+                    {sending ? 'Enviando…' : 'Enviar Resumen por Email'}
+                </button>
+            </div>
+        </header>
+        {emailStatus && <p role={emailStatus.error ? 'alert' : 'status'} className={emailStatus.error ? 'text-red-700' : 'text-green-800'}>{emailStatus.message}</p>}
+        <section className={panel} aria-label="Período y observaciones del cierre">
+            <h2 className="font-bold">Período de cierre</h2>
+            <div className="flex flex-wrap items-end gap-2">
+                <label className="grid gap-1 text-sm font-semibold">Fecha desde
+                    <input type="date" value={start} max={end} className={input} onChange={(event) => setStart(event.target.value)} /></label>
+                <label className="grid gap-1 text-sm font-semibold">Fecha hasta
+                    <input type="date" value={end} min={start} className={input} onChange={(event) => setEnd(event.target.value)} /></label>
+                <button type="button" className={button} onClick={() => {
+                    const last = addDays(mondayOf(todayInArgentina()), -1);
+                    setStart(mondayOf(last)); setEnd(last);
+                }}>Semana anterior</button>
+                <button type="button" className={button} disabled={!valid} onClick={() => {
+                    setSnapshot(undefined); setLoadError(undefined); setReload((n) => n + 1);
+                }}>Actualizar cierre</button>
+            </div>
+            <label className="grid gap-1 text-sm font-semibold">Observaciones
+                <textarea rows={3} className={input + ' py-2'} value={observations} maxLength={10000}
+                    onChange={(event) => setObservations(event.target.value)} />
+            </label>
+        </section>
+        {!valid ? <p role="alert" className="text-sm text-red-700">Elegí un período válido.</p>
+            : loadError?.period === periodKey ? <p role="alert" className="text-sm text-red-700">{loadError.message}</p>
+            : !weekly ? <p role="status">Cargando cierre…</p>
+            : <WeeklyDetails summary={weekly.summary} />}
+        <section className={panel} aria-labelledby="report-history-heading">
+            <h2 id="report-history-heading" className="font-bold">Historial de avances</h2>
+            {historyError && <p role="alert" className="text-sm text-red-700">{historyError}</p>}
+            {!history && !historyError && <p role="status" className="text-sm">Cargando el historial…</p>}
+            {history?.length === 0 && <p className="text-sm text-[#525866]">Los cierres guardados en Drive aparecen acá.</p>}
+            {!!history?.length && <ul className="divide-y divide-[#E5E7EB]">
+                {history.map((report) => <li key={report.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <div className="text-sm"><p className="font-semibold">{summaryPeriodLabel(report.period)}</p>
+                        <p className="text-[#525866]">{report.completed} completadas · {report.pending} pendientes · Balance {money(report.balance)}</p></div>
+                    <a href={report.url} target="_blank" rel="noreferrer" className={button}>Abrir PDF</a>
+                </li>)}
+            </ul>}
+        </section>
+    </div>;
+}
 
-            <section className="rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-6" aria-labelledby="report-history-heading">
-                <h2 id="report-history-heading" className="text-lg font-bold">Historial de avances</h2>
-                {historyError && <p role="alert" className="mt-2 text-sm text-red-700">{historyError}</p>}
-                {!history && !historyError && <p className="mt-2 text-sm text-[#525866]">Cargando el historial…</p>}
-                {history?.length === 0 && <p className="mt-2 text-sm text-[#525866]">Los cierres guardados en Drive aparecen acá.</p>}
-                {!!history?.length && <ul className="mt-2 divide-y divide-[#E5E7EB]">
-                    {history.map((report) => <li key={report.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                        <div className="text-sm">
-                            <p className="font-semibold">{summaryPeriodLabel(report.period)}</p>
-                            <p className="text-[#525866]">{report.completed} completadas · {report.pending} pendientes · Balance {money(report.balance)}</p>
-                        </div>
-                        <a href={report.url} target="_blank" rel="noreferrer" className="rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm font-semibold">Abrir PDF</a>
-                    </li>)}
-                </ul>}
+function WeeklyDetails({ summary }: { summary: WeeklySummary }) {
+    return <>
+        <section className={panel}>
+            <h2 className="font-bold">Caja MYD · {summaryPeriodLabel(summary.period)}</h2>
+            <dl className="grid gap-2 sm:grid-cols-3">
+                {([
+                    ['Resultado del período', summary.net], ['Saldo al cierre', summary.balance],
+                    ['Total pendiente de cobro', summary.receivable], ['Jornales pendientes', summary.payrollPayable],
+                    ['Compras pendientes', summary.purchasePayable],
+                ] as const).map(([label, value]) => <div key={label} className="rounded-lg bg-[#F5F6F8] p-3">
+                    <dt className="text-xs text-[#525866]">{label}</dt><dd className="text-lg font-bold">{money(value)}</dd>
+                </div>)}
+            </dl>
+            <p className="text-sm text-[#525866]">{summary.completed.length} tareas completadas · {summary.pending.length} pendientes</p>
+        </section>
+        <FinancialCharts data={summary.chart} />
+        <div className="grid gap-3 lg:grid-cols-2">
+            <section className={panel}><h2 className="font-bold">Obras y trabajos</h2>
+                {!summary.works.length && <p className="text-sm">Sin trabajos registrados.</p>}
+                <ul className="divide-y divide-[#E5E7EB]">{summary.works.map((row) => <li key={row.id} className="space-y-1 py-2 text-sm">
+                    <Link to={'/works/' + encodeURIComponent(row.id)} className="font-semibold underline">{row.name}</Link>
+                    <p>{[row.client, 'Presupuesto ' + money(row.budget), 'Cobrado ' + money(row.collected), 'Pendiente ' + money(row.pending)].filter(Boolean).join(' · ')}</p>
+                </li>)}</ul>
             </section>
-
-            {emailFeedback && (
-                <div
-                    role="status"
-                    className={`p-3.5 rounded-lg border text-xs font-medium ${
-                        emailFeedback.type === 'success'
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                            : 'bg-red-50 border-red-200 text-red-700'
-                    }`}
-                >
-                    {emailFeedback.text}
-                </div>
-            )}
-
-            {/* Configuración del Período y Observaciones */}
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 shadow-2xs space-y-4">
-                <div className="flex items-center gap-2 border-b border-[#E5E7EB] pb-3">
-                    <span className="w-2 h-4 rounded-xs bg-[#F5C518]" />
-                    <h2 className="text-base font-bold text-[#171717]">
-                        Parámetros del Período de Cierre
-                    </h2>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                        <label className="block text-xs font-semibold text-[#171717] mb-1">Fecha Desde</label>
-                        <input
-                            type="date"
-                            value={startDate}
-                            onChange={(e) => setStartDate(e.target.value)}
-                            className="w-full px-3.5 py-2 bg-[#F5F6F8] border border-[#E5E7EB] rounded-lg text-xs text-[#171717]"
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-xs font-semibold text-[#171717] mb-1">Fecha Hasta</label>
-                        <input
-                            type="date"
-                            value={endDate}
-                            onChange={(e) => setEndDate(e.target.value)}
-                            className="w-full px-3.5 py-2 bg-[#F5F6F8] border border-[#E5E7EB] rounded-lg text-xs text-[#171717]"
-                        />
-                    </div>
-                </div>
-
-                <div>
-                    <label className="block text-xs font-semibold text-[#171717] mb-1">
-                        Observaciones Ejecutivas del Administrador (se incluyen en el documento PDF)
-                    </label>
-                    <textarea
-                        rows={2}
-                        value={observations}
-                        onChange={(e) => setObservations(e.target.value)}
-                        placeholder="Notas sobre entregas de materiales, pagos de clientes o cierres de viernes..."
-                        className="w-full px-3.5 py-2 bg-[#F5F6F8] focus:bg-white border border-[#E5E7EB] rounded-lg text-xs text-[#171717]"
-                    />
-                </div>
-            </div>
-
-            {/* Vista Previa del Dossier de Cierre */}
-            <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden shadow-2xs">
-                <div className="bg-[#171717] text-white px-6 py-4 flex items-center justify-between border-b-2 border-[#F5C518]">
-                    <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#F5C518] block">
-                            VISTA PREVIA DEL INFORME
-                        </span>
-                        <h3 className="text-sm font-bold">
-                            Balance Consolidado ({startDate} al {endDate})
-                        </h3>
-                    </div>
-                    <span className="text-xs font-mono-num text-neutral-400">
-                        {periodMovements.length} movimientos en el período
-                    </span>
-                </div>
-
-                <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">
-                        <p className="text-xs font-semibold text-[#717784]">Ingresos del Período</p>
-                        <p className="text-xl font-extrabold font-mono-num text-emerald-700 mt-1">
-                            +${income.toLocaleString('es-AR')}
-                        </p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">
-                        <p className="text-xs font-semibold text-[#717784]">Gastos MYD</p>
-                        <p className="text-xl font-extrabold font-mono-num text-red-600 mt-1">
-                            -${mydExpense.toLocaleString('es-AR')}
-                        </p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-[#171717] text-white">
-                        <p className="text-xs font-medium text-neutral-400">Saldo Neto del Período</p>
-                        <p className="text-xl font-extrabold font-mono-num text-[#F5C518] mt-1">
-                            ${netBalance.toLocaleString('es-AR')}
-                        </p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">
-                        <p className="text-xs font-semibold text-[#717784]">Deuda Pendiente de Jornales</p>
-                        <p className="text-xl font-extrabold font-mono-num text-amber-700 mt-1">
-                            ${totalPayrollPending.toLocaleString('es-AR')}
-                        </p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">
-                        <p className="text-xs font-semibold text-[#717784]">Cobranzas por Recibir (Obras)</p>
-                        <p className="text-xl font-extrabold font-mono-num text-[#171717] mt-1">
-                            ${totalPendingCollections.toLocaleString('es-AR')}
-                        </p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">
-                        <p className="text-xs font-semibold text-[#717784]">Cumplimiento de Tareas</p>
-                        <p className="text-xl font-extrabold font-mono-num text-[#171717] mt-1">
-                            {summary.completed.length} / {summary.completed.length + summary.pending.length} completadas
-                        </p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]">
-                        <p className="text-xs font-semibold text-[#717784]">Costo de asistencia del período</p>
-                        <p className="mt-1 text-sm">Empleados <strong>{money(employeeLabor)}</strong></p>
-                        <p className="text-sm">Propietario <strong>{money(ownerLabor)}</strong></p>
-                    </div>
-                </div>
-            </div>
+            <section className={panel}><h2 className="font-bold">Empleados y jornales</h2>
+                {!summary.employees.length && <p className="text-sm">Sin jornales registrados o pendientes.</p>}
+                <ul className="divide-y divide-[#E5E7EB]">{summary.employees.map((row) => <li key={row.id} className="space-y-1 py-2 text-sm">
+                    <p className="font-semibold">{row.name}{row.owner && ' · Propietario'}</p>
+                    <p>{row.days} jornadas · Costo {money(row.labor)} · Pendiente {money(row.pending)}</p>
+                </li>)}</ul>
+            </section>
+            <section className={panel}><h2 className="font-bold">Compras pendientes</h2>
+                {!summary.suppliers.length && <p className="text-sm">Sin compras pendientes.</p>}
+                <ul className="divide-y divide-[#E5E7EB]">{summary.suppliers.map((row) => <li key={row.id} className="py-2 text-sm">
+                    <p className="font-semibold">{row.name} · {money(row.pending)}</p><p>{row.description}</p>
+                </li>)}</ul>
+            </section>
         </div>
-    );
-};
+    </>;
+}
 
 export default ReportsPage;

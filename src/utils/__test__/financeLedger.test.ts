@@ -19,10 +19,10 @@ describe('Caja y conciliación', () => {
             movement({ amount: 27, financeKind: 'owner-draw' }),
         ];
         expect(cashPeriod(rows)).toMatchObject({
-            opening: 500, income: 0, expense: 90, balance: 410, operating: 138, financial: 72, jobs: 120, general: 18,
+            opening: 500, income: 0, expense: 63, balance: 410, operating: 138, financial: 45, jobs: 120, general: 18,
         });
         expect(companySummary(rows, [], { start: '2026-12-01', end: '2026-12-31' })).toMatchObject({
-            income: 0, expenses: 90, net: -90, balance: 410,
+            income: 0, expenses: 63, net: -63, balance: 410,
         });
     });
 

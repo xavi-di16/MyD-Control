@@ -3,17 +3,17 @@ import type { PrintDraft } from '../src/pages/documents/legacyPrintDocument.js';
 import type { ArchivedBudget, ArchivedDocument, ArchivedReport } from '../src/services/drive/archiveTypes.js';
 import { parseBudgetPrice } from '../src/utils/budgetPrice.js';
 import { summaryPeriodLabel, summaryReportText } from '../src/utils/companySummary.js';
-import { groupWorkSites } from '../src/utils/workSites.js';
-import { readWork } from '../src/utils/workRecords.js';
-import { loadCompanySummary, reportingPeriod } from './companySummary.js';
+import { loadWeeklySummary, reportingPeriod } from './companySummary.js';
+import { weeklyPrintData } from '../src/pages/documents/weeklyPrint.js';
 import { documentPdf } from './documentPdf.js';
 import { ApiError } from './firebaseAdmin.js';
 import { drivePdfUrl, driveStorage } from './googleDrive.js';
 import { nonce } from './googleOAuth.js';
+import { clientFolder, workDetails, workDriveFolder, storedDriveId } from './workDrive.js';
 
 export const budgetCollection = (db: Firestore, uid: string) => db.collection('staff').doc(uid).collection('documentBudgets');
 export const reportCollection = (db: Firestore, uid: string) => db.collection('staff').doc(uid).collection('progressReports');
-const technicalReportCollection = (db: Firestore, uid: string) => db.collection('staff').doc(uid).collection('technicalReports');
+export const technicalReportCollection = (db: Firestore, uid: string) => db.collection('staff').doc(uid).collection('technicalReports');
 
 export const validDocumentId = (id: unknown) => {
     if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) throw new ApiError('El documento seleccionado no es válido.', 400);
@@ -55,22 +55,8 @@ const withLock = async <T>(db: Firestore, uid: string, key: string, save: () => 
 
 type Storage = ReturnType<typeof driveStorage>;
 
-const workDetails = async (db: Firestore, uid: string, workId: string) => {
-    const works = await db.collection('works').where('userId', '==', uid).get();
-    const group = groupWorkSites(works.docs.map((work) => readWork(work.id, work.data())))
-        .find(({ jobs }) => jobs.some((work) => work.id === workId));
-    const job = group?.jobs.find((work) => work.id === workId);
-    if (!group || !job) throw new ApiError('El trabajo seleccionado ya no está disponible.', 404);
-    return { name: group.site.name.trim() || job.name.trim() || 'Obra', client: job.client.trim() || group.site.client.trim() };
-};
-
 const clientName = (draft: PrintDraft, workClient = '') =>
     (draft.client.trim() || workClient || 'Sin cliente').replace(/\s+/g, ' ').normalize('NFC');
-
-const clientFolder = async (drive: Storage, client: string) => {
-    const root = await drive.folder('works-root', 'Obras');
-    return drive.folder('budget-client/' + client.toLocaleLowerCase('es-AR'), client, root);
-};
 
 export const archiveBudget = async (db: Firestore, uid: string, drive: Storage, body: Record<string, unknown>) => {
     const workId = body.workId ? validDocumentId(body.workId) : '';
@@ -85,7 +71,7 @@ export const archiveBudget = async (db: Firestore, uid: string, drive: Storage, 
         const client = clientName(draft, work?.client);
         const workName = work?.name || standaloneName;
         const pdf = await documentPdf('budget', draft);
-        const folder = await clientFolder(drive, client);
+        const folder = work ? await workDriveFolder(drive, workId, work, 'Presupuesto e informe') : await clientFolder(drive, client);
         const name = workName + '.pdf';
         const url = drivePdfUrl(await drive.pdf('budget/' + id, name, folder, pdf));
         const ref = budgetCollection(db, uid).doc(id);
@@ -115,11 +101,11 @@ export const archiveTechnicalReport = async (db: Firestore, uid: string, drive: 
         const work = workId ? await workDetails(db, uid, workId) : undefined;
         const client = clientName(draft, work?.client);
         const pdf = await documentPdf('report', draft);
-        const folder = work ? await clientFolder(drive, client) : await drive.folder('technical-reports', 'Informes técnicos');
+        const folder = work ? await workDriveFolder(drive, workId, work, 'Presupuesto e informe') : await drive.folder('technical-reports', 'Informes técnicos');
         const name = 'Informe técnico - ' + (work?.name || draft.number.trim() || draft.client.trim() || 'MYD') + '.pdf';
         const url = drivePdfUrl(await drive.pdf('technical/' + id, name, folder, pdf));
         const record: ArchivedDocument = {
-            id, kind: 'technical', name, url, client, workName: work?.name ?? '', number: draft.number,
+            id, kind: 'technical', name, url, client, ...(workId && { workId }), workName: work?.name ?? '', number: draft.number,
             createdAt: previous?.createdAt ?? new Date().toISOString(),
         };
         await ref.set(record);
@@ -128,9 +114,10 @@ export const archiveTechnicalReport = async (db: Firestore, uid: string, drive: 
 };
 
 export const listArchivedDocuments = async (db: Firestore, uid: string) => {
-    const [budgets, technical, company, files] = await Promise.all([
+    const [budgets, technical, company, files, workFiles] = await Promise.all([
         budgetCollection(db, uid).get(), technicalReportCollection(db, uid).get(), reportCollection(db, uid).get(),
         db.collection('staff').doc(uid).collection('whatsappFiles').get(),
+        db.collection('staff').doc(uid).collection('workFiles').where('status', '==', 'archived').get(),
     ]);
     return [
         ...budgets.docs.map((entry): ArchivedDocument => {
@@ -138,10 +125,15 @@ export const listArchivedDocuments = async (db: Firestore, uid: string) => {
             return {
                 id: entry.id, kind: 'budget', url: record.url, name: record.name,
                 createdAt: record.createdAt ?? record.updatedAt, client: record.client ?? draft?.client ?? '',
-                workName: record.workName ?? '', number: draft?.number,
+                workName: record.workName ?? '', workId: record.workId, number: draft?.number,
             };
         }),
         ...technical.docs.map((entry) => entry.data() as ArchivedDocument),
+        ...workFiles.docs.map((entry): ArchivedDocument => {
+            const row = entry.data();
+            return { id: entry.id, kind: 'upload', url: row.url, name: row.name, createdAt: row.uploadedAt,
+                client: row.client ?? '', workName: row.workName, workId: row.workId };
+        }),
         ...files.docs.map((entry) => entry.data() as ArchivedDocument),
         ...company.docs.map((entry): ArchivedDocument => {
             const report = entry.data() as ArchivedReport;
@@ -159,12 +151,13 @@ export const archiveReport = async (db: Firestore, uid: string, drive: Storage, 
     return withLock(db, uid, 'report-' + id, async () => {
         const previous = (await ref.get()).data();
         if (previous) return previous as ArchivedReport;
-        const summary = await loadCompanySummary(db, uid, period);
+        const { summary, digest } = await loadWeeklySummary(db, uid, period);
+        if (body.digest && body.digest !== digest) throw new ApiError('Los datos de la semana cambiaron. Volvé al cierre y actualizá la vista antes de guardar.', 409);
         const number = period.end.replaceAll('-', '') + '-' + id.slice(0, 6).toUpperCase();
         const pdf = await documentPdf('report', {
             number, date: period.end, client: 'M&D Construcciones', detail: summaryPeriodLabel(period),
             description: summaryReportText(summary, observations), sections: [], notes: '', price: '', deadline: '', payment: '',
-        }, true);
+        }, true, weeklyPrintData(summary));
         const folder = await drive.folder('company-reports', 'Informes y Cierres');
         const name = 'Cierre ' + period.start + ' al ' + period.end + ' - ' + number + '.pdf';
         const url = drivePdfUrl(await drive.pdf('report/' + id, name, folder, pdf));
@@ -172,5 +165,40 @@ export const archiveReport = async (db: Firestore, uid: string, drive: Storage, 
             expenses: summary.expenses, balance: summary.balance, pending: summary.pending.length, completed: summary.completed.length };
         await ref.create(record);
         return record;
+    });
+};
+
+
+export const workDocuments = async (db: Firestore, uid: string, workId: string) => {
+    await workDetails(db, uid, workId);
+    const [budget, technical] = await Promise.all([
+        budgetCollection(db, uid).doc(workId).get(), technicalReportCollection(db, uid).get(),
+    ]);
+    const record = budget.data()?.record as ArchivedBudget | undefined;
+    const reports = technical.docs.map((item) => item.data() as ArchivedDocument);
+    return {
+        budget: record ?? null,
+        technical: reports.filter((item) => item.workId === workId),
+        available: reports.filter((item) => !item.workId),
+    };
+};
+
+export const organizeWorkDocuments = async (db: Firestore, uid: string, workId: string, drive: Storage, reportId?: string) => {
+    const work = await workDetails(db, uid, workId);
+    return withLock(db, uid, reportId ? 'technical-' + reportId : 'organize-' + workId, async () => {
+        const folder = await workDriveFolder(drive, workId, work, 'Presupuesto e informe');
+        if (reportId) {
+            const ref = technicalReportCollection(db, uid).doc(validDocumentId(reportId));
+            const saved = (await ref.get()).data() as ArchivedDocument | undefined;
+            if (!saved || (saved.workId && saved.workId !== workId)) throw new ApiError('Ese informe ya está vinculado a otro trabajo.', 409);
+            await drive.move(storedDriveId(saved.url), folder);
+            await ref.update({ workId, workName: work.name });
+        } else {
+            const { budget, technical } = await workDocuments(db, uid, workId);
+            for (const item of [...(budget ? [budget] : []), ...technical]) {
+                await drive.move(storedDriveId(item.url), folder);
+            }
+        }
+        return workDocuments(db, uid, workId);
     });
 };

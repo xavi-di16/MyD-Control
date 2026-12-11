@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { renderWeeklyPrint, type weeklyPrintData } from '../src/pages/documents/weeklyPrint.js';
 import { renderLegacyDocument, type PrintDraft } from '../src/pages/documents/legacyPrintDocument.js';
 
-export const documentPdf = async (kind: 'budget' | 'report', draft: PrintDraft, company = false) => {
+export const documentPdf = async (kind: 'budget' | 'report', draft: PrintDraft, company = false, weekly?: ReturnType<typeof weeklyPrintData>) => {
     const folder = resolve('public/plantillas');
     const template = kind === 'budget' ? 'presupuesto.html' : 'informe.html';
     const logo = kind === 'budget' ? 'logo.jpg' : 'logo.jpeg';
@@ -25,6 +26,7 @@ export const documentPdf = async (kind: 'budget' | 'report', draft: PrintDraft, 
         });
         const documentHandle = await page.evaluateHandle(() => document);
         await page.evaluate(renderLegacyDocument, documentHandle, draft, kind, company);
+        if (weekly) await page.evaluate(renderWeeklyPrint, documentHandle, weekly);
         return Buffer.from(await page.pdf({ format: 'letter', printBackground: true, timeout: 15000 }));
     } finally {
         await browser.close();
